@@ -39,7 +39,7 @@ https://main--aem-user-admin--scherneff.aem.live/index.html?org=scherneff&site=m
    curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface
    ```
    - If you already have a valid token (in `~/.aem/ims-token.json`), it's copied to your clipboard right away.
-   - If you don't have one yet, or it expires within 30 minutes, your browser opens a login page first. Sign in, then click **Send** on the Adobe confirmation page (that page is shown by `admin.hlx.page` to pass the token to the terminal) — the new token is saved, copied, and the terminal comes back to the front automatically.
+   - If you don't have one yet, or it expires within 30 minutes, your browser opens a login page first. Sign in, then click **Send** on the Adobe confirmation page (that page is shown by `admin.hlx.page` to pass the token to the terminal) — the new token is saved, copied, and the terminal comes back to the front automatically. If the browser then shows "This site can't be reached" for localhost, ignore it and close that tab; the token already arrived.
    - Needs Node.js. The org/site are only used for the login page. Without a site you sign in with Adobe ID; add the site if your project uses Google or Microsoft sign-in.
 2. **Paste the token into the Token box.** In the Login dialog, click in the Token box, press **Cmd+A** (selects any existing text), then **Cmd+V**.
 3. **Save & Verify.** A green dot with your name at the top means it worked. The name badge shows how long the login has left.

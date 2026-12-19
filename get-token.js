@@ -139,6 +139,7 @@ function finish(token, exp, fresh) {
     console.log(token);
   }
   if (exp) console.log(`   Expires: ${describeExpiry(exp)}`);
+  if (fresh) console.log('   (If a browser tab says "This site can\'t be reached" for localhost, ignore it and close the tab — the token arrived safely.)');
   console.log('\nNext: go back to AEM User Admin and, in the Login dialog:');
   console.log('  1. Click in the Token box and paste the token (Cmd+A, then Cmd+V).');
   console.log('  2. Click Save & Verify.\n');
@@ -202,7 +203,9 @@ function login() {
       fs.writeFileSync(TOKEN_PATH, JSON.stringify({ authToken: parsed.authToken, authTokenExpiry: exp }, null, 2));
       try { fs.chmodSync(TOKEN_PATH, 0o600); } catch { /* best effort */ }
       activateTerminal();
-      server.close(() => finish(parsed.authToken, exp, true));
+      // Keep the local server up briefly so the browser's follow-up GET can
+      // show the "Login complete" page instead of a connection error.
+      setTimeout(() => server.close(() => finish(parsed.authToken, exp, true)), 1000);
     });
   });
 
@@ -218,7 +221,8 @@ function login() {
 
     console.log(`\n🔐 Opening your browser to log in${site ? '' : ' with Adobe ID'}…`);
     console.log('   Sign in, then click "Send" on the Adobe confirmation page to hand the token to this terminal.');
-    console.log('   The terminal comes back to the front automatically once the token arrives; you can close the tab afterwards.\n');
+    console.log('   If the browser then says "This site can\'t be reached" for localhost, ignore it and close that tab.');
+    console.log('   The terminal comes back to the front automatically once the token arrives.\n');
     try {
       const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start ""' : 'xdg-open';
       execSync(`${opener} "${loginUrl}"`, { stdio: 'ignore' });
