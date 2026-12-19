@@ -167,7 +167,7 @@ function login() {
     }
 
     if (req.method === 'GET') {
-      res.writeHead(200, { 'content-type': 'text/html' });
+      res.writeHead(200, { 'content-type': 'text/html', connection: 'close' });
       res.end('<html><body><p>Login complete. You can close this tab.</p><script>window.close()</script></body></html>');
       return;
     }
@@ -204,8 +204,10 @@ function login() {
       try { fs.chmodSync(TOKEN_PATH, 0o600); } catch { /* best effort */ }
       activateTerminal();
       // Keep the local server up briefly so the browser's follow-up GET can
-      // show the "Login complete" page instead of a connection error.
-      setTimeout(() => server.close(() => finish(parsed.authToken, exp, true)), 1000);
+      // show the "Login complete" page instead of a connection error. Do not
+      // wait for server.close(): browsers can hold keep-alive connections open,
+      // which would leave the terminal stuck on "Waiting for login".
+      setTimeout(() => finish(parsed.authToken, exp, true), 1000);
     });
   });
 
