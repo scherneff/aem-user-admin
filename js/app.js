@@ -1249,7 +1249,7 @@ function initEvents() {
 }
 
 /* ---------- Boot ---------- */
-
+// Verify the profile (Sidekick-injected or pasted token), then load users for ?org=/?site=.
 async function init() {
   initEvents();
   renderAuthStatus();
