@@ -69,6 +69,68 @@ function copyToClipboard(text) {
   });
 }
 
+const TERMINAL_APPS = {
+  Apple_Terminal: 'Terminal',
+  'iTerm.app': 'iTerm',
+  WezTerm: 'WezTerm',
+  ghostty: 'Ghostty',
+  WarpTerminal: 'Warp',
+  vscode: 'Visual Studio Code',
+  'vscode-insiders': 'Visual Studio Code - Insiders',
+  Cursor: 'Cursor',
+  Hyper: 'Hyper',
+  kitty: 'kitty',
+  Alacritty: 'Alacritty',
+  Tabby: 'Tabby',
+};
+
+const TERMINAL_COMMS = {
+  Terminal: 'Terminal',
+  iTerm2: 'iTerm',
+  WezTerm: 'WezTerm',
+  ghostty: 'Ghostty',
+  Warp: 'Warp',
+  Code: 'Visual Studio Code',
+  Cursor: 'Cursor',
+  Hyper: 'Hyper',
+  kitty: 'kitty',
+  Alacritty: 'Alacritty',
+  Tabby: 'Tabby',
+};
+
+function detectTerminalApp() {
+  if (process.env.AEM_TERMINAL_APP) return process.env.AEM_TERMINAL_APP;
+  if (TERMINAL_APPS[process.env.TERM_PROGRAM]) return TERMINAL_APPS[process.env.TERM_PROGRAM];
+  // Fall back to walking the parent processes (covers terminals that don't set
+  // TERM_PROGRAM, and wrappers such as `npx`/`npm` that sit between us and the app).
+  try {
+    let pid = process.ppid;
+    for (let i = 0; i < 10 && pid > 1; i += 1) {
+      const out = execSync(`ps -o ppid=,comm= -p ${pid}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+      const match = out.match(/^(\d+)\s+(.*)$/);
+      if (!match) break;
+      const app = TERMINAL_COMMS[path.basename(match[2])];
+      if (app) return app;
+      pid = Number(match[1]);
+    }
+  } catch { /* best effort */ }
+  return null;
+}
+
+function activateTerminal() {
+  // Ring the terminal bell, then bring the terminal app to the front (macOS),
+  // so the "token copied" message is visible right after the login completes.
+  try { process.stdout.write('\x07'); } catch { /* ignore */ }
+  if (process.platform !== 'darwin') return;
+  const app = detectTerminalApp();
+  if (!app) return;
+  const script = `tell application ${JSON.stringify(app)} to activate`;
+  const result = spawnSync('osascript', ['-e', script], { stdio: 'ignore', timeout: 2000 });
+  if (result.error || result.status !== 0) {
+    spawnSync('open', ['-a', app], { stdio: 'ignore', timeout: 2000 });
+  }
+}
+
 function finish(token, exp, fresh) {
   if (copyToClipboard(token)) {
     console.log(`\n✅ ${fresh ? 'Logged in. ' : ''}Token copied to your clipboard.`);
@@ -129,6 +191,7 @@ function login() {
         res.writeHead(400);
         res.end('No token');
         console.error('\n❌ Login finished but no token was returned. Please run the command again.\n');
+        activateTerminal();
         process.exit(1);
       }
       res.writeHead(200, { 'content-type': 'text/plain' });
@@ -138,6 +201,7 @@ function login() {
       fs.mkdirSync(path.dirname(TOKEN_PATH), { recursive: true });
       fs.writeFileSync(TOKEN_PATH, JSON.stringify({ authToken: parsed.authToken, authTokenExpiry: exp }, null, 2));
       try { fs.chmodSync(TOKEN_PATH, 0o600); } catch { /* best effort */ }
+      activateTerminal();
       server.close(() => finish(parsed.authToken, exp, true));
     });
   });
@@ -153,7 +217,8 @@ function login() {
       : `https://admin.hlx.page/auth/adobe?${params}`;
 
     console.log(`\n🔐 Opening your browser to log in${site ? '' : ' with Adobe ID'}…`);
-    console.log('   Sign in, then click "Send" on the confirmation page. You can close that tab afterwards.\n');
+    console.log('   Sign in, then click "Send" on the Adobe confirmation page to hand the token to this terminal.');
+    console.log('   The terminal comes back to the front automatically once the token arrives; you can close the tab afterwards.\n');
     try {
       const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start ""' : 'xdg-open';
       execSync(`${opener} "${loginUrl}"`, { stdio: 'ignore' });
@@ -166,6 +231,7 @@ function login() {
 
   setTimeout(() => {
     console.error('\n❌ Login timed out after 5 minutes. Run the command again when ready.\n');
+    activateTerminal();
     process.exit(1);
   }, LOGIN_TIMEOUT_MS).unref();
 }
