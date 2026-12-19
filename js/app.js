@@ -242,7 +242,7 @@ function buildTokenCommand() {
   const org = $('org-input').value.trim() || '<org>';
   const firstSite = $('site-datalist').querySelector('option')?.value;
   const site = $('site-input').value.trim() || firstSite || '<site>';
-  return `curl -fsSL ${window.location.origin}/get-token.js | node - ${org} ${site}`;
+  return `curl -fsSL --compressed ${window.location.origin}/get-token.js | node - ${org} ${site}`;
 }
 
 function renderTokenCommand() {

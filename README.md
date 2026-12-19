@@ -36,7 +36,7 @@ https://main--aem-user-admin--scherneff.aem.live/index.html?org=scherneff&site=m
 
 1. **Get your token.** In Terminal, run (or click **Copy command** in the Login dialog, which fills in your org and site):
    ```bash
-   curl -fsSL https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface
+   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface
    ```
    - If you already have a valid token (in `~/.aem/ims-token.json`), it's copied to your clipboard right away.
    - If you don't have one yet, or it expires within 30 minutes, your browser opens a login page first. Sign in, click **Send**, and the new token is saved and copied for you.

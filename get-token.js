@@ -7,7 +7,7 @@
  * browser login first, saves the new token, then copies it.
  *
  * Usage:
- *   curl -fsSL https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - <org> <site>
+ *   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - <org> <site>
  *   node get-token.js <org> <site>
  */
 
@@ -78,7 +78,7 @@ function login() {
   if (!org || !site) {
     console.error('\n❌ No valid token found, and a login needs your organization and site.');
     console.error('   Run the command again with both, for example:');
-    console.error('   curl -fsSL https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface\n');
+    console.error('   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface\n');
     process.exit(1);
   }
 
