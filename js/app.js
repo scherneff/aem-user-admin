@@ -1178,7 +1178,7 @@ function initEvents() {
     const command = $('token-copy-command').textContent.trim();
     try {
       await navigator.clipboard.writeText(command);
-      showToast('Terminal command copied — paste it into Terminal and press Enter.', 'success');
+      showToast('Terminal command copied — run it in Terminal, then paste the token into the Token box and click Save & Verify.', 'success');
     } catch {
       // Fallback for contexts where the async clipboard API is unavailable.
       const range = document.createRange();
@@ -1190,7 +1190,7 @@ function initEvents() {
       selection.removeAllRanges();
       showToast(
         copied
-          ? 'Terminal command copied — paste it into Terminal and press Enter.'
+          ? 'Terminal command copied — run it in Terminal, then paste the token into the Token box and click Save & Verify.'
           : 'Select the command text above and copy it manually (Cmd+C).',
         copied ? 'success' : 'info',
       );

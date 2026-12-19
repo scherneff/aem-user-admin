@@ -72,8 +72,9 @@ function finish(token, exp, fresh) {
     console.log(token);
   }
   if (exp) console.log(`   Expires: ${describeExpiry(exp)}`);
-  console.log('\nNext: in AEM User Admin click Login, click in the Token box,');
-  console.log('press Cmd+A, then Cmd+V, and click Save & Verify.\n');
+  console.log('\nNext: go back to AEM User Admin and, in the Login dialog:');
+  console.log('  1. Click in the Token box and paste the token (Cmd+A, then Cmd+V).');
+  console.log('  2. Click Save & Verify.\n');
   process.exit(0);
 }
 
