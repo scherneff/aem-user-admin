@@ -170,27 +170,90 @@ function getSelectedUsers() {
 
 /* ---------- Rendering ---------- */
 
+const EXPIRY_WARN_SEC = 30 * 60;
+
+function formatRemaining(secs) {
+  if (secs <= 0) return 'expired';
+  const hours = Math.floor(secs / 3600);
+  const mins = Math.max(1, Math.floor((secs % 3600) / 60));
+  return hours ? `${hours}h ${mins}m` : `${mins}m`;
+}
+
+/** Token state from its JWT expiry: none | unknown | ok | expiring | expired. */
+function getTokenState() {
+  if (!api.hasToken()) return { status: 'none' };
+  const exp = api.getTokenExpiry();
+  if (!exp) return { status: 'unknown' };
+  const remaining = exp - Math.floor(Date.now() / 1000);
+  if (remaining <= 0) return { status: 'expired', exp, remaining };
+  if (remaining <= EXPIRY_WARN_SEC) return { status: 'expiring', exp, remaining };
+  return { status: 'ok', exp, remaining };
+}
+
 function renderAuthStatus() {
   const dot = $('auth-dot');
   const label = $('auth-btn-label');
   const badge = $('profile-badge');
+  const token = getTokenState();
 
-  if (state.profileEmail) {
-    dot.className = 'status-dot dot-ok';
-    label.textContent = 'Logged In';
-    badge.textContent = state.profileName
+  if (token.status === 'expired') {
+    dot.className = 'status-dot dot-error';
+    label.textContent = 'Login expired';
+    badge.classList.add('hidden');
+  } else if (state.profileEmail) {
+    dot.className = token.status === 'expiring' ? 'status-dot dot-warn' : 'status-dot dot-ok';
+    label.textContent = token.status === 'expiring' ? 'Login expiring' : 'Logged In';
+    const who = state.profileName
       ? `${state.profileName} (${state.profileEmail})`
       : state.profileEmail;
+    badge.textContent = token.exp ? `${who} · expires in ${formatRemaining(token.remaining)}` : who;
+    badge.title = token.exp ? `Login expires ${new Date(token.exp * 1000).toLocaleString()}` : 'Logged-in user';
     badge.classList.remove('hidden');
   } else if (api.hasToken()) {
-    dot.className = 'status-dot dot-warn';
-    label.textContent = 'Token Set';
+    dot.className = 'status-dot dot-error';
+    label.textContent = 'Login failed';
     badge.classList.add('hidden');
   } else {
     dot.className = 'status-dot dot-neutral';
     label.textContent = 'Login';
     badge.classList.add('hidden');
   }
+  renderTokenStatus(token);
+}
+
+/** Status line inside the Login dialog describing the saved token. */
+function renderTokenStatus(token = getTokenState()) {
+  const el = $('token-status');
+  if (!el) return;
+  const messages = {
+    none: ['No token saved in this tab yet. Follow the steps below.', 'banner-info'],
+    unknown: ['A token is saved, but its expiry can’t be read.', 'banner-info'],
+    ok: [`Current token is valid — expires in ${formatRemaining(token.remaining)} (${token.exp ? new Date(token.exp * 1000).toLocaleString() : ''}).`, 'banner-info'],
+    expiring: [`Current token expires in ${formatRemaining(token.remaining)}. Run the command in step 1 to refresh it, then paste the new token.`, 'banner-warn'],
+    expired: [`Current token expired ${token.exp ? new Date(token.exp * 1000).toLocaleString() : ''}. Run the command in step 1 — it will log you in again — then paste the new token.`, 'banner-error'],
+  };
+  const [text, cls] = messages[token.status];
+  el.className = `banner ${cls}`;
+  el.textContent = text;
+}
+
+/** Terminal command for the token helper, filled with the current org/site. */
+function buildTokenCommand() {
+  const org = $('org-input').value.trim() || '<org>';
+  const firstSite = $('site-datalist').querySelector('option')?.value;
+  const site = $('site-input').value.trim() || firstSite || '<site>';
+  return `curl -fsSL ${window.location.origin}/get-token.js | node - ${org} ${site}`;
+}
+
+function renderTokenCommand() {
+  $('token-copy-command').textContent = buildTokenCommand();
+}
+
+function openLoginDialog() {
+  $('token-input').value = api.getToken();
+  renderTokenCommand();
+  renderTokenStatus();
+  $('auth-dialog').showModal();
 }
 
 function renderFilterOptions() {
@@ -514,8 +577,8 @@ async function fetchUsers() {
     if (site) {
       const res = await api.getSiteAccess(org, site);
       if (res.status === 401) {
-        showBanner('Login required (401). Click "Login" to sign in or paste your token.', 'warn');
-        $('auth-dialog').showModal();
+        showBanner('Login required (401) — your token is missing or has expired. Click "Login" and follow the steps to get a fresh token.', 'warn');
+        openLoginDialog();
         return;
       }
       if (!res.ok) {
@@ -544,8 +607,8 @@ async function fetchUsers() {
     } else {
       const res = await api.getOrgUsers(org);
       if (res.status === 401) {
-        showBanner('Login required (401). Click "Login" to sign in or paste your token.', 'warn');
-        $('auth-dialog').showModal();
+        showBanner('Login required (401) — your token is missing or has expired. Click "Login" and follow the steps to get a fresh token.', 'warn');
+        openLoginDialog();
         return;
       }
       if (!res.ok) {
@@ -1061,10 +1124,7 @@ function initEvents() {
     applyTheme(next);
   });
 
-  $('auth-btn').addEventListener('click', () => {
-    $('token-input').value = api.getToken();
-    $('auth-dialog').showModal();
-  });
+  $('auth-btn').addEventListener('click', openLoginDialog);
 
   $('log-toggle-btn').addEventListener('click', () => {
     $('log-panel').classList.toggle('hidden');
@@ -1100,7 +1160,20 @@ function initEvents() {
   });
 
   $('save-token-btn').addEventListener('click', async () => {
-    api.setToken($('token-input').value);
+    const pasted = $('token-input').value.trim().replace(/^(?:bearer|token)\s+/i, '');
+    if (!pasted) {
+      showToast('The Token box is empty. Run the command in step 1, then paste with Cmd+V.', 'error');
+      return;
+    }
+    const pastedExp = api.getTokenExpiry(pasted);
+    if (pastedExp && pastedExp <= Math.floor(Date.now() / 1000)) {
+      showToast(
+        `This token expired ${new Date(pastedExp * 1000).toLocaleString()}. Run the command in step 1 — it will log you in again — then paste the new token.`,
+        'error',
+      );
+      return;
+    }
+    api.setToken(pasted);
     const ok = await verifyProfile();
     $('auth-dialog').close();
     if (ok) {
@@ -1112,10 +1185,13 @@ function initEvents() {
         showBanner('Logged in. Enter an organization (e.g. scherneff) and site (e.g. microsoft-surface), then click Fetch Users.', 'info');
         $('org-input').focus();
       }
-    } else if (api.hasToken()) {
-      showToast('Token saved, but /profile returned unauthorized. Check that your token is valid.', 'error');
     } else {
-      showToast('Token cleared.', 'info');
+      showToast(
+        pastedExp
+          ? 'That token was not accepted. Run the command in step 1 again and paste the new token (Cmd+A, then Cmd+V).'
+          : 'That doesn’t look like a token. Run the command in step 1, then paste with Cmd+A, Cmd+V.',
+        'error',
+      );
     }
   });
 
@@ -1286,6 +1362,26 @@ function initEvents() {
 }
 
 /* ---------- Boot ---------- */
+
+// Re-check the token's expiry every minute and warn before/when it runs out.
+function startExpiryWatcher() {
+  let lastStatus = getTokenState().status;
+  const announce = (status) => {
+    if (status === 'expiring') {
+      showBanner(`Your login expires in ${formatRemaining(getTokenState().remaining)}. Click "Login" and follow step 1 to refresh it.`, 'warn');
+    } else if (status === 'expired') {
+      showBanner('Your login has expired. Click "Login" and follow the steps to get a fresh token.', 'error');
+    }
+  };
+  announce(lastStatus);
+  setInterval(() => {
+    const { status } = getTokenState();
+    renderAuthStatus();
+    if (status !== lastStatus) announce(status);
+    lastStatus = status;
+  }, 60 * 1000);
+}
+
 // Verify the profile (pasted token), then load users for ?org=/?site=.
 async function init() {
   initEvents();
@@ -1299,8 +1395,9 @@ async function init() {
 
   await verifyProfile();
   if (org) {
-    fetchUsers();
+    await fetchUsers();
   }
+  startExpiryWatcher();
 }
 
 init();

@@ -32,6 +32,20 @@ export class AdminApiClient {
     return Boolean(this.token);
   }
 
+  /**
+   * Expiry of the current token as seconds since epoch, read from its JWT
+   * `exp` claim. Returns 0 when there is no token or it isn't a readable JWT.
+   */
+  getTokenExpiry(token = this.token) {
+    try {
+      const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = payload + '='.repeat((4 - (payload.length % 4)) % 4);
+      return JSON.parse(atob(padded)).exp || 0;
+    } catch {
+      return 0;
+    }
+  }
+
   async request(method, path, { body } = {}) {
     const url = `${ADMIN_ORIGIN}${path}`;
     const headers = {};

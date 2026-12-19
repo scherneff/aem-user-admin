@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+/**
+ * AEM User Admin token helper.
+ *
+ * Copies a valid admin.hlx.page token to the clipboard. If the cached token
+ * (~/.aem/ims-token.json) is missing or expires within 30 minutes, it opens a
+ * browser login first, saves the new token, then copies it.
+ *
+ * Usage:
+ *   curl -fsSL https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - <org> <site>
+ *   node get-token.js <org> <site>
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const crypto = require('crypto');
+const { execSync, spawnSync } = require('child_process');
+
+const [org, site] = process.argv.slice(2);
+const TOKEN_PATH = path.join(os.homedir(), '.aem', 'ims-token.json');
+const MIN_REMAINING_SEC = 30 * 60;
+const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
+
+function jwtExpiry(token) {
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(Buffer.from(payload, 'base64').toString('utf8')).exp || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function readCachedToken() {
+  try {
+    const data = JSON.parse(fs.readFileSync(TOKEN_PATH, 'utf8'));
+    if (!data.authToken) return null;
+    return { token: data.authToken, exp: jwtExpiry(data.authToken) || data.authTokenExpiry || 0 };
+  } catch {
+    return null;
+  }
+}
+
+function describeExpiry(exp) {
+  const secs = exp - Math.floor(Date.now() / 1000);
+  const hours = Math.floor(secs / 3600);
+  const mins = Math.floor((secs % 3600) / 60);
+  return `${new Date(exp * 1000).toLocaleString()} (in ${hours}h ${mins}m)`;
+}
+
+function copyToClipboard(text) {
+  const candidates = process.platform === 'darwin'
+    ? [['pbcopy', []]]
+    : process.platform === 'win32'
+      ? [['clip', []]]
+      : [['wl-copy', []], ['xclip', ['-selection', 'clipboard']], ['xsel', ['--clipboard', '--input']]];
+  return candidates.some(([cmd, args]) => {
+    const result = spawnSync(cmd, args, { input: text });
+    return !result.error && result.status === 0;
+  });
+}
+
+function finish(token, exp, fresh) {
+  if (copyToClipboard(token)) {
+    console.log(`\n✅ ${fresh ? 'Logged in. ' : ''}Token copied to your clipboard.`);
+  } else {
+    console.log('\n⚠️  Could not copy to the clipboard automatically. Copy this token:\n');
+    console.log(token);
+  }
+  if (exp) console.log(`   Expires: ${describeExpiry(exp)}`);
+  console.log('\nNext: in AEM User Admin click Login, click in the Token box,');
+  console.log('press Cmd+A, then Cmd+V, and click Save & Verify.\n');
+  process.exit(0);
+}
+
+function login() {
+  if (!org || !site) {
+    console.error('\n❌ No valid token found, and a login needs your organization and site.');
+    console.error('   Run the command again with both, for example:');
+    console.error('   curl -fsSL https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface\n');
+    process.exit(1);
+  }
+
+  const state = crypto.randomUUID();
+  const server = http.createServer((req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<html><body><p>Login complete. You can close this tab.</p><script>window.close()</script></body></html>');
+      return;
+    }
+
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      let parsed;
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        res.writeHead(400);
+        res.end('Bad request');
+        return;
+      }
+      if (parsed.state !== state) {
+        res.writeHead(403);
+        res.end('State mismatch');
+        return;
+      }
+      if (!parsed.authToken) {
+        res.writeHead(400);
+        res.end('No token');
+        console.error('\n❌ Login finished but no token was returned. Please run the command again.\n');
+        process.exit(1);
+      }
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('OK');
+
+      const exp = jwtExpiry(parsed.authToken) || Math.floor(Date.now() / 1000) + 86400;
+      fs.mkdirSync(path.dirname(TOKEN_PATH), { recursive: true });
+      fs.writeFileSync(TOKEN_PATH, JSON.stringify({ authToken: parsed.authToken, authTokenExpiry: exp }, null, 2));
+      try { fs.chmodSync(TOKEN_PATH, 0o600); } catch { /* best effort */ }
+      server.close(() => finish(parsed.authToken, exp, true));
+    });
+  });
+
+  server.listen(0, () => {
+    const { port } = server.address();
+    const redirectUri = `http://localhost:${port}/.aem/cli/login/ack`;
+    const loginUrl = `https://admin.hlx.page/login/${encodeURIComponent(org)}/${encodeURIComponent(site)}/main`
+      + `?client_id=aem-cli&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}&selectAccount=true`;
+
+    console.log('\n🔐 Opening your browser to log in…');
+    console.log('   Sign in, then click "Send" on the confirmation page. You can close that tab afterwards.\n');
+    try {
+      const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start ""' : 'xdg-open';
+      execSync(`${opener} "${loginUrl}"`, { stdio: 'ignore' });
+    } catch {
+      console.log('   Could not open the browser. Open this URL manually:\n');
+      console.log(`   ${loginUrl}\n`);
+    }
+    console.log('   Waiting for login (up to 5 minutes)…');
+  });
+
+  setTimeout(() => {
+    console.error('\n❌ Login timed out after 5 minutes. Run the command again when ready.\n');
+    process.exit(1);
+  }, LOGIN_TIMEOUT_MS).unref();
+}
+
+const cached = readCachedToken();
+const now = Math.floor(Date.now() / 1000);
+
+if (cached && cached.exp - now > MIN_REMAINING_SEC) {
+  finish(cached.token, cached.exp, false);
+} else {
+  if (!cached) {
+    console.log('\nNo saved token found — you need to log in once.');
+  } else if (cached.exp <= now) {
+    console.log('\nYour saved token has expired — logging in again.');
+  } else {
+    console.log('\nYour saved token expires in under 30 minutes — logging in again for a fresh one.');
+  }
+  login();
+}

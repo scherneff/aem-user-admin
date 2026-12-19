@@ -225,6 +225,7 @@ code {
 .dot-neutral { background: var(--s2-gray-500); }
 .dot-ok { background: var(--s2-positive-900); }
 .dot-warn { background: var(--s2-notice-900); }
+.dot-error { background: var(--s2-negative-900); }
 
 /* ==========================================================================
    Layout & Spectrum 2 Cards

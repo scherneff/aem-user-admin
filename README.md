@@ -34,18 +34,21 @@ Open the app with your organization and site, for example:
 https://main--aem-user-admin--scherneff.aem.live/index.html?org=scherneff&site=microsoft-surface
 ```
 
-1. **Copy your token.** In Terminal, run (or click **Copy command** in the Login dialog, then paste into Terminal):
+1. **Get your token.** In Terminal, run (or click **Copy command** in the Login dialog, which fills in your org and site):
    ```bash
-   node -e "console.log(JSON.parse(require('fs').readFileSync(process.env.HOME+'/.aem/ims-token.json')).authToken)" | pbcopy
+   curl -fsSL https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface
    ```
+   - If you already have a valid token (in `~/.aem/ims-token.json`), it's copied to your clipboard right away.
+   - If you don't have one yet, or it expires within 30 minutes, your browser opens a login page first. Sign in, click **Send**, and the new token is saved and copied for you.
+   - Needs Node.js. The org/site are only used for the login page.
 2. **Paste it.** Click **Login**, click in the Token box, press **Cmd+A** (selects any existing text), then **Cmd+V**.
-3. **Save & Verify.** A green dot with your name at the top means it worked.
+3. **Save & Verify.** A green dot with your name at the top means it worked. The name badge shows how long the login has left.
 4. Click **Fetch Users** if the list is empty. Check Organization and Site are exactly right (e.g. `scherneff` / `microsoft-surface`) — a wrong pair shows `404 config for site not found` in the API Log.
 
 Notes:
 
 - The token is stored only in that browser tab; open a new tab and you paste it again.
-- Tokens expire after about 24 hours. If the dot turns red, copy a fresh token and repeat step 2 — Cmd+A matters: without it, the new paste is added to the old token and sign-in fails.
+- Tokens last about 24 hours. The app checks every minute: the dot turns orange and a banner appears 30 minutes before expiry, and red when it has expired. Then repeat steps 1–3.
 
 ## Project Structure
 
@@ -53,6 +56,7 @@ Notes:
 aem-user-admin/
 ├── index.html      # App shell and modals
 ├── styles.css      # Styling (no external dependencies)
+├── get-token.js    # Terminal helper: copies a valid token, logs in first if missing/expired
 ├── js/
 │   ├── api.js      # admin.hlx.page fetch client (pasted token auth)
 │   ├── roles.js    # Official 8 roles, CSV/bulk parsing, access.json helpers
