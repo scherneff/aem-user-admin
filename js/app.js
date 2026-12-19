@@ -1035,6 +1035,20 @@ function initEvents() {
   });
 
   // Topbar
+  const applyTheme = (theme) => {
+    document.documentElement.dataset.theme = theme;
+    $('theme-toggle-btn').textContent = theme === 'dark' ? 'Light' : 'Dark';
+  };
+  const savedTheme = localStorage.getItem('aem-user-admin-theme')
+    || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  applyTheme(savedTheme);
+
+  $('theme-toggle-btn').addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('aem-user-admin-theme', next);
+    applyTheme(next);
+  });
+
   $('auth-btn').addEventListener('click', () => {
     $('token-input').value = api.getToken();
     $('auth-dialog').showModal();
