@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AEM User Admin — Bulk User Management</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </svg>
+        </span>
+        <div>
+          <h1>AEM User Admin</h1>
+          <p class="subtitle">Bulk add, modify, and delete Edge Delivery Services users</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="profile-badge" class="profile-badge hidden" title="Authenticated user"></div>
+        <button type="button" id="auth-btn" class="btn btn-secondary">
+          <span id="auth-dot" class="status-dot dot-neutral"></span>
+          <span id="auth-btn-label">Auth</span>
+        </button>
+        <button type="button" id="log-toggle-btn" class="btn btn-ghost" title="Toggle API request log">
+          API Log <span id="log-count" class="pill">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Connection Card -->
+    <section class="card connection-card">
+      <form id="connect-form" class="connect-form">
+        <div class="field">
+          <label for="org-input">Organization</label>
+          <input
+            id="org-input"
+            name="org"
+            type="text"
+            placeholder="e.g. scherneff"
+            autocomplete="off"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="site-input">
+            Site <span class="muted">(optional — leave blank for org-level users)</span>
+          </label>
+          <input
+            id="site-input"
+            name="site"
+            type="text"
+            list="site-datalist"
+            placeholder="e.g. microsoft-surface"
+            autocomplete="off"
+          />
+          <datalist id="site-datalist"></datalist>
+        </div>
+
+        <div class="connect-actions">
+          <button type="submit" id="fetch-btn" class="btn btn-primary">Fetch Users</button>
+          <button type="button" id="bulk-add-btn" class="btn btn-secondary" disabled>+ Bulk Add</button>
+          <div class="menu-group">
+            <button type="button" id="export-csv-btn" class="btn btn-ghost" disabled title="Export all loaded users to CSV">Export CSV</button>
+            <button type="button" id="backup-json-btn" class="btn btn-ghost" disabled title="Download raw JSON backup">Backup JSON</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Status Banner -->
+    <div id="status-banner" class="banner hidden" role="alert"></div>
+
+    <!-- Main Workspace (hidden until loaded) -->
+    <section id="workspace" class="workspace hidden">
+      <!-- Scope & Stats Header -->
+      <div class="workspace-header">
+        <div class="scope-info">
+          <span id="scope-pill" class="scope-pill">Site</span>
+          <h2 id="scope-title"></h2>
+          <span id="user-stats" class="muted"></span>
+        </div>
+        <div class="quick-actions">
+          <button type="button" id="select-filtered-btn" class="btn btn-sm btn-secondary">
+            Select All Visible (<span id="visible-count">0</span>)
+          </button>
+          <button type="button" id="clear-selection-btn" class="btn btn-sm btn-ghost hidden">
+            Clear Selection
+          </button>
+        </div>
+      </div>
+
+      <!-- Filter Toolbar -->
+      <div class="card filter-bar">
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <input
+            type="search"
+            id="search-input"
+            placeholder="Search by email, domain, or IMS group..."
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="filter-controls">
+          <select id="domain-filter" aria-label="Filter by domain">
+            <option value="">All domains</option>
+          </select>
+
+          <select id="role-filter" aria-label="Filter by role">
+            <option value="">All roles</option>
+          </select>
+
+          <button type="button" id="reset-filters-btn" class="btn btn-sm btn-ghost hidden">Reset filters</button>
+        </div>
+      </div>
+
+      <!-- Sticky Bulk Action Bar -->
+      <div id="bulk-bar" class="bulk-bar hidden" role="region" aria-label="Bulk actions">
+        <div class="bulk-bar-left">
+          <strong id="selected-count">0 selected</strong>
+          <button type="button" id="bulk-invert-btn" class="btn btn-sm btn-ghost-light">Invert</button>
+          <button type="button" id="bulk-clear-btn" class="btn btn-sm btn-ghost-light">Clear</button>
+        </div>
+        <div class="bulk-bar-right">
+          <button type="button" id="bulk-modify-btn" class="btn btn-sm btn-light">Modify Roles</button>
+          <button type="button" id="bulk-export-btn" class="btn btn-sm btn-ghost-light">Export Selected</button>
+          <button type="button" id="bulk-delete-btn" class="btn btn-sm btn-danger">Delete Selected</button>
+        </div>
+      </div>
+
+      <!-- Users Table -->
+      <div class="card table-card">
+        <div class="table-wrap">
+          <table class="users-table">
+            <thead>
+              <tr>
+                <th class="col-check">
+                  <input type="checkbox" id="select-all-checkbox" aria-label="Select all visible users" />
+                </th>
+                <th class="col-email">
+                  <button type="button" class="sort-btn" data-sort="email">
+                    User / Identifier <span class="sort-arrow"></span>
+                  </button>
+                </th>
+                <th class="col-domain">
+                  <button type="button" class="sort-btn" data-sort="domain">
+                    Domain <span class="sort-arrow"></span>
+                  </button>
+                </th>
+                <th class="col-roles">
+                  <button type="button" class="sort-btn" data-sort="roles">
+                    Roles <span class="sort-arrow"></span>
+                  </button>
+                </th>
+                <th class="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="users-tbody"></tbody>
+          </table>
+        </div>
+        <div id="empty-state" class="empty-state hidden">
+          <p id="empty-state-msg">No users match the current filters.</p>
+        </div>
+      </div>
+
+      <!-- Inherited Org Users (site mode only) -->
+      <details id="inherited-section" class="card inherited-card hidden">
+        <summary class="inherited-summary">
+          <span>Inherited Organization Users (<span id="inherited-count">0</span>)</span>
+          <span class="muted">Read-only here — switch to org scope to edit</span>
+        </summary>
+        <div id="inherited-list" class="inherited-list"></div>
+      </details>
+    </section>
+
+    <!-- API Activity Log -->
+    <section id="log-panel" class="card log-panel hidden">
+      <div class="log-header">
+        <h3>API Request Log</h3>
+        <button type="button" id="clear-log-btn" class="btn btn-sm btn-ghost">Clear</button>
+      </div>
+      <div id="log-entries" class="log-entries">
+        <p class="muted">No requests yet.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Auth Modal -->
+  <dialog id="auth-dialog" class="modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>Authentication</h3>
+        <button type="button" class="icon-btn modal-close" data-close>&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="auth-section">
+          <h4>Option 1: Paste <code>x-auth-token</code> or API Key (works anywhere)</h4>
+          <p class="help-text">
+            Stored in <code>sessionStorage</code> for this browser tab only. Works from <code>localhost</code> or any static host without cookie restrictions.
+          </p>
+          <div class="field">
+            <label for="token-input">Token</label>
+            <textarea id="token-input" rows="3" placeholder="eyJhbGciOi..."></textarea>
+          </div>
+          <details class="helper-details">
+            <summary>How to copy your token from <code>~/.aem/ims-token.json</code></summary>
+            <pre class="code-block">node -e "console.log(JSON.parse(require('fs').readFileSync(process.env.HOME+'/.aem/ims-token.json')).authToken)" | pbcopy</pre>
+          </details>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="auth-section">
+          <h4>Option 2: Browser Session Cookie</h4>
+          <p class="help-text">
+            If this app is hosted on an <code>*.aem.live</code> or <code>*.aem.page</code> domain, you can sign in directly in a popup window and leave the token blank.
+          </p>
+          <button type="button" id="popup-login-btn" class="btn btn-secondary">
+            Open admin.hlx.page Login Popup
+          </button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="clear-token-btn" class="btn btn-ghost">Clear Token</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="button" id="save-token-btn" class="btn btn-primary">Save &amp; Verify</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Bulk Add Users Modal -->
+  <dialog id="bulk-add-dialog" class="modal modal-lg">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>Bulk Add Users</h3>
+        <button type="button" class="icon-btn modal-close" data-close>&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <div class="label-row">
+            <label for="bulk-add-input">Emails or CSV rows</label>
+            <label class="file-upload-btn">
+              Import .csv / .txt
+              <input type="file" id="bulk-add-file" accept=".csv,.txt" hidden />
+            </label>
+          </div>
+          <textarea
+            id="bulk-add-input"
+            rows="6"
+            placeholder="Paste emails (one per line, comma-separated, or CSV with roles):&#10;alice@example.com&#10;bob@example.com, publish;author&#10;*@example.com, basic_author"
+          ></textarea>
+          <p class="help-text">
+            Supports individual emails, wildcard domains (<code>*@example.com</code>), IMS groups (<code>ORG_ID/group</code>), and optional per-row roles via <code>email, role1;role2</code>.
+          </p>
+        </div>
+
+        <div class="field">
+          <label>Default roles <span class="muted">(applied to rows without explicit roles)</span></label>
+          <div id="bulk-add-roles" class="roles-grid"></div>
+        </div>
+
+        <div class="field">
+          <label>If a user already exists</label>
+          <div class="radio-group">
+            <label class="radio-pill">
+              <input type="radio" name="conflict-mode" value="skip" checked />
+              <span>Skip existing</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="conflict-mode" value="merge" />
+              <span>Merge roles</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="conflict-mode" value="replace" />
+              <span>Replace roles</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="bulk-add-preview" class="preview-box hidden"></div>
+        <div id="bulk-add-progress" class="progress-wrap hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <span id="bulk-add-summary" class="muted"></span>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="button" id="bulk-add-submit" class="btn btn-primary" disabled>Apply</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Bulk Modify Roles Modal -->
+  <dialog id="bulk-modify-dialog" class="modal modal-lg">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="bulk-modify-title">Bulk Modify Roles</h3>
+        <button type="button" class="icon-btn modal-close" data-close>&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>Operation</label>
+          <div class="radio-group">
+            <label class="radio-pill">
+              <input type="radio" name="modify-mode" value="add" checked />
+              <span>Add roles</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="modify-mode" value="remove" />
+              <span>Remove roles</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="modify-mode" value="replace" />
+              <span>Replace all roles</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Select roles</label>
+          <div id="bulk-modify-roles" class="roles-grid"></div>
+        </div>
+
+        <div id="bulk-modify-warning" class="banner banner-warn hidden"></div>
+        <div id="bulk-modify-preview" class="preview-box"></div>
+        <div id="bulk-modify-progress" class="progress-wrap hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <span id="bulk-modify-summary" class="muted"></span>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="button" id="bulk-modify-submit" class="btn btn-primary" disabled>Apply Changes</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Bulk Delete Modal -->
+  <dialog id="bulk-delete-dialog" class="modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="bulk-delete-title">Confirm Bulk Delete</h3>
+        <button type="button" class="icon-btn modal-close" data-close>&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="bulk-delete-desc"></p>
+        <div id="bulk-delete-warning" class="banner banner-danger hidden"></div>
+        <div id="bulk-delete-list" class="delete-list"></div>
+        <div class="field" style="margin-top: 12px;">
+          <label for="bulk-delete-confirm-input">
+            Type <strong id="bulk-delete-confirm-word">DELETE</strong> to confirm
+          </label>
+          <input id="bulk-delete-confirm-input" type="text" autocomplete="off" placeholder="DELETE" />
+        </div>
+        <div id="bulk-delete-progress" class="progress-wrap hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="button" id="bulk-delete-submit" class="btn btn-danger" disabled>Delete Users</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Single User Edit Modal -->
+  <dialog id="edit-user-dialog" class="modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="edit-user-title">Edit User</h3>
+        <button type="button" class="icon-btn modal-close" data-close>&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>Roles</label>
+          <div id="edit-user-roles" class="roles-grid"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="edit-user-delete-btn" class="btn btn-danger-outline">Delete User</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="button" id="edit-user-save-btn" class="btn btn-primary">Save</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

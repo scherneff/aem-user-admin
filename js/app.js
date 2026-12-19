@@ -1,0 +1,1255 @@
+import { AdminApiClient } from './api.js';
+import {
+  ROLES,
+  ROLE_MAP,
+  extractDomain,
+  parseUsersFromAccessConfig,
+  buildAccessConfig,
+  parseBulkInput,
+  usersToCsv,
+} from './roles.js';
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  org: '',
+  site: '',
+  scope: 'site', // 'site' | 'org'
+  profileEmail: '',
+  profileName: '',
+  users: [], // [{ email, roles: string[], id?: string }]
+  originalSiteAccess: null,
+  inheritedUsers: [],
+  selected: new Set(), // lowercase emails
+  lastCheckedEmail: null,
+  search: '',
+  domainFilter: '',
+  roleFilter: '',
+  sortBy: 'email',
+  sortDir: 'asc',
+  logs: [],
+  editingUser: null,
+};
+
+const api = new AdminApiClient({
+  onLog: (entry) => {
+    state.logs.unshift(entry);
+    if (state.logs.length > 200) state.logs.pop();
+    renderLogs();
+  },
+});
+
+/* ---------- Utilities ---------- */
+
+function showToast(message, type = 'info') {
+  const container = $('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.remove();
+  }, 4200);
+}
+
+function showBanner(message, type = 'info') {
+  const banner = $('status-banner');
+  if (!message) {
+    banner.classList.add('hidden');
+    banner.textContent = '';
+    return;
+  }
+  banner.className = `banner banner-${type}`;
+  banner.textContent = message;
+  banner.classList.remove('hidden');
+}
+
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function createRoleBadge(roleId) {
+  const span = document.createElement('span');
+  const meta = ROLE_MAP[roleId];
+  span.className = `badge ${meta ? meta.color : 'role-config'}`;
+  span.textContent = roleId;
+  if (meta?.description) span.title = meta.description;
+  return span;
+}
+
+function renderRoleCheckboxes(container, checkedRoles = [], onChange = () => {}) {
+  container.innerHTML = '';
+  const checkedSet = new Set(checkedRoles);
+  ROLES.forEach((role) => {
+    const label = document.createElement('label');
+    label.className = 'role-option';
+
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = role.id;
+    input.checked = checkedSet.has(role.id);
+    input.addEventListener('change', onChange);
+
+    const textWrap = document.createElement('span');
+    const title = document.createElement('span');
+    title.className = 'role-option-title';
+    title.textContent = role.label;
+
+    const desc = document.createElement('span');
+    desc.className = 'role-option-desc';
+    desc.textContent = role.description;
+
+    textWrap.append(title, desc);
+    label.append(input, textWrap);
+    container.appendChild(label);
+  });
+}
+
+function getCheckedRoles(container) {
+  return [...container.querySelectorAll('input[type="checkbox"]:checked')].map((cb) => cb.value);
+}
+
+function renderProgress(container, current, total, label) {
+  container.innerHTML = '';
+  container.classList.remove('hidden');
+  const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+
+  const text = document.createElement('div');
+  text.className = 'help-text';
+  text.textContent = `${label} (${current}/${total} — ${pct}%)`;
+
+  const track = document.createElement('div');
+  track.className = 'progress-bar-track';
+  const fill = document.createElement('div');
+  fill.className = 'progress-bar-fill';
+  fill.style.width = `${pct}%`;
+  track.appendChild(fill);
+
+  container.append(text, track);
+}
+
+/* ---------- Filtering & Sorting ---------- */
+
+function getFilteredUsers() {
+  const q = state.search.trim().toLowerCase();
+  const filtered = state.users.filter((u) => {
+    if (q && !u.email.toLowerCase().includes(q)) return false;
+    if (state.domainFilter && extractDomain(u.email) !== state.domainFilter) return false;
+    if (state.roleFilter && !u.roles.includes(state.roleFilter)) return false;
+    return true;
+  });
+
+  const dir = state.sortDir === 'asc' ? 1 : -1;
+  filtered.sort((a, b) => {
+    if (state.sortBy === 'domain') {
+      const cmp = extractDomain(a.email).localeCompare(extractDomain(b.email));
+      return cmp !== 0 ? cmp * dir : a.email.localeCompare(b.email) * dir;
+    }
+    if (state.sortBy === 'roles') {
+      const cmp = (a.roles.length - b.roles.length);
+      return cmp !== 0 ? cmp * dir : a.email.localeCompare(b.email);
+    }
+    return a.email.localeCompare(b.email) * dir;
+  });
+
+  return filtered;
+}
+
+function getSelectedUsers() {
+  return state.users.filter((u) => state.selected.has(u.email.toLowerCase()));
+}
+
+/* ---------- Rendering ---------- */
+
+function renderAuthStatus() {
+  const dot = $('auth-dot');
+  const label = $('auth-btn-label');
+  const badge = $('profile-badge');
+
+  if (state.profileEmail) {
+    dot.className = 'status-dot dot-ok';
+    label.textContent = api.hasToken() ? 'Token Auth' : 'Cookie Auth';
+    badge.textContent = state.profileName
+      ? `${state.profileName} (${state.profileEmail})`
+      : state.profileEmail;
+    badge.classList.remove('hidden');
+  } else if (api.hasToken()) {
+    dot.className = 'status-dot dot-warn';
+    label.textContent = 'Token Set';
+    badge.classList.add('hidden');
+  } else {
+    dot.className = 'status-dot dot-neutral';
+    label.textContent = 'Auth';
+    badge.classList.add('hidden');
+  }
+}
+
+function renderFilterOptions() {
+  const domainSelect = $('domain-filter');
+  const roleSelect = $('role-filter');
+
+  const domainCounts = new Map();
+  const roleCounts = new Map();
+
+  state.users.forEach((u) => {
+    const dom = extractDomain(u.email);
+    domainCounts.set(dom, (domainCounts.get(dom) || 0) + 1);
+    u.roles.forEach((r) => {
+      roleCounts.set(r, (roleCounts.get(r) || 0) + 1);
+    });
+  });
+
+  const prevDomain = state.domainFilter;
+  domainSelect.innerHTML = '<option value="">All domains</option>';
+  [...domainCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .forEach(([dom, count]) => {
+      const opt = document.createElement('option');
+      opt.value = dom;
+      opt.textContent = `${dom} (${count})`;
+      domainSelect.appendChild(opt);
+    });
+  if (domainCounts.has(prevDomain)) {
+    domainSelect.value = prevDomain;
+  } else {
+    state.domainFilter = '';
+    domainSelect.value = '';
+  }
+
+  const prevRole = state.roleFilter;
+  roleSelect.innerHTML = '<option value="">All roles</option>';
+  ROLES.forEach((r) => {
+    const count = roleCounts.get(r.id) || 0;
+    if (count > 0) {
+      const opt = document.createElement('option');
+      opt.value = r.id;
+      opt.textContent = `${r.id} (${count})`;
+      roleSelect.appendChild(opt);
+    }
+  });
+  if (roleCounts.has(prevRole)) {
+    roleSelect.value = prevRole;
+  } else {
+    state.roleFilter = '';
+    roleSelect.value = '';
+  }
+}
+
+function renderUsersTable() {
+  const filtered = getFilteredUsers();
+  const tbody = $('users-tbody');
+  tbody.innerHTML = '';
+
+  const hasFilters = Boolean(state.search || state.domainFilter || state.roleFilter);
+  $('reset-filters-btn').classList.toggle('hidden', !hasFilters);
+  $('visible-count').textContent = String(filtered.length);
+
+  $('user-stats').textContent = hasFilters
+    ? `Showing ${filtered.length} of ${state.users.length} users`
+    : `${state.users.length} user${state.users.length === 1 ? '' : 's'}`;
+
+  // Sort arrows
+  document.querySelectorAll('.sort-btn').forEach((btn) => {
+    const arrow = btn.querySelector('.sort-arrow');
+    if (btn.dataset.sort === state.sortBy) {
+      arrow.textContent = state.sortDir === 'asc' ? '▲' : '▼';
+    } else {
+      arrow.textContent = '';
+    }
+  });
+
+  if (filtered.length === 0) {
+    $('empty-state').classList.remove('hidden');
+    $('empty-state-msg').textContent = state.users.length === 0
+      ? 'No users configured in this scope yet. Click "+ Bulk Add" to add users.'
+      : 'No users match the current filters.';
+  } else {
+    $('empty-state').classList.add('hidden');
+  }
+
+  const me = state.profileEmail.toLowerCase();
+
+  filtered.forEach((user) => {
+    const key = user.email.toLowerCase();
+    const isSelected = state.selected.has(key);
+
+    const tr = document.createElement('tr');
+    if (isSelected) tr.classList.add('selected');
+
+    // Checkbox cell
+    const tdCheck = document.createElement('td');
+    tdCheck.className = 'col-check';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = isSelected;
+    cb.setAttribute('aria-label', `Select ${user.email}`);
+    cb.addEventListener('click', (e) => {
+      handleRowCheckboxClick(e, key, filtered);
+    });
+    tdCheck.appendChild(cb);
+
+    // Email cell
+    const tdEmail = document.createElement('td');
+    const emailWrap = document.createElement('div');
+    emailWrap.className = 'user-email-cell';
+    const emailSpan = document.createElement('span');
+    emailSpan.textContent = user.email;
+    emailWrap.appendChild(emailSpan);
+    if (me && key === me) {
+      const youTag = document.createElement('span');
+      youTag.className = 'you-tag';
+      youTag.textContent = 'You';
+      emailWrap.appendChild(youTag);
+    }
+    tdEmail.appendChild(emailWrap);
+
+    // Domain cell
+    const tdDomain = document.createElement('td');
+    tdDomain.className = 'col-domain';
+    const domSpan = document.createElement('span');
+    domSpan.className = 'domain-tag';
+    domSpan.textContent = extractDomain(user.email);
+    tdDomain.appendChild(domSpan);
+
+    // Roles cell
+    const tdRoles = document.createElement('td');
+    const badges = document.createElement('div');
+    badges.className = 'badges';
+    user.roles.forEach((r) => badges.appendChild(createRoleBadge(r)));
+    tdRoles.appendChild(badges);
+
+    // Actions cell
+    const tdActions = document.createElement('td');
+    tdActions.className = 'col-actions';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn btn-sm btn-secondary';
+    editBtn.textContent = 'Edit';
+    editBtn.addEventListener('click', () => openEditUserModal(user));
+    tdActions.appendChild(editBtn);
+
+    tr.append(tdCheck, tdEmail, tdDomain, tdRoles, tdActions);
+    tbody.appendChild(tr);
+  });
+
+  // Update header checkbox & bulk bar
+  const visibleKeys = filtered.map((u) => u.email.toLowerCase());
+  const selectedVisibleCount = visibleKeys.filter((k) => state.selected.has(k)).length;
+  const selectAllCb = $('select-all-checkbox');
+  selectAllCb.checked = visibleKeys.length > 0 && selectedVisibleCount === visibleKeys.length;
+  selectAllCb.indeterminate = selectedVisibleCount > 0 && selectedVisibleCount < visibleKeys.length;
+
+  const totalSelected = state.selected.size;
+  $('bulk-bar').classList.toggle('hidden', totalSelected === 0);
+  $('clear-selection-btn').classList.toggle('hidden', totalSelected === 0);
+  $('selected-count').textContent = `${totalSelected} user${totalSelected === 1 ? '' : 's'} selected`;
+}
+
+function handleRowCheckboxClick(e, key, visibleUsers) {
+  const checked = e.target.checked;
+  if (e.shiftKey && state.lastCheckedEmail) {
+    const keys = visibleUsers.map((u) => u.email.toLowerCase());
+    const start = keys.indexOf(state.lastCheckedEmail);
+    const end = keys.indexOf(key);
+    if (start !== -1 && end !== -1) {
+      const [lo, hi] = start < end ? [start, end] : [end, start];
+      for (let i = lo; i <= hi; i += 1) {
+        if (checked) state.selected.add(keys[i]);
+        else state.selected.delete(keys[i]);
+      }
+    }
+  } else if (checked) {
+    state.selected.add(key);
+  } else {
+    state.selected.delete(key);
+  }
+  state.lastCheckedEmail = key;
+  renderUsersTable();
+}
+
+function renderInheritedUsers() {
+  const section = $('inherited-section');
+  const list = $('inherited-list');
+  if (state.scope !== 'site' || state.inheritedUsers.length === 0) {
+    section.classList.add('hidden');
+    return;
+  }
+
+  $('inherited-count').textContent = String(state.inheritedUsers.length);
+  list.innerHTML = '';
+  [...state.inheritedUsers]
+    .sort((a, b) => a.email.localeCompare(b.email))
+    .forEach((u) => {
+      const row = document.createElement('div');
+      row.className = 'inherited-row';
+
+      const email = document.createElement('span');
+      email.textContent = u.email;
+      email.style.fontWeight = '500';
+
+      const badges = document.createElement('div');
+      badges.className = 'badges';
+      (u.roles || []).forEach((r) => badges.appendChild(createRoleBadge(r)));
+
+      row.append(email, badges);
+      list.appendChild(row);
+    });
+  section.classList.remove('hidden');
+}
+
+function renderLogs() {
+  $('log-count').textContent = String(state.logs.length);
+  const container = $('log-entries');
+  container.innerHTML = '';
+  if (state.logs.length === 0) {
+    container.innerHTML = '<p class="muted">No requests yet.</p>';
+    return;
+  }
+  state.logs.forEach((entry) => {
+    const row = document.createElement('div');
+    row.className = 'log-row';
+
+    const status = document.createElement('span');
+    status.className = `log-status ${entry.ok ? 'log-ok' : 'log-err'}`;
+    status.textContent = entry.status || 'ERR';
+
+    const method = document.createElement('span');
+    method.className = 'log-method';
+    method.textContent = entry.method;
+
+    const url = document.createElement('span');
+    url.className = 'log-url';
+    url.textContent = entry.error ? `${entry.url} — ${entry.error}` : entry.url;
+
+    const ms = document.createElement('span');
+    ms.className = 'log-ms';
+    ms.textContent = `${entry.durationMs}ms`;
+
+    row.append(status, method, url, ms);
+    container.appendChild(row);
+  });
+}
+
+/* ---------- Data Loading ---------- */
+
+async function verifyProfile() {
+  try {
+    const res = await api.getProfile();
+    if (res.ok && res.data?.profile) {
+      state.profileEmail = res.data.profile.email || '';
+      state.profileName = res.data.profile.name || '';
+      renderAuthStatus();
+      return true;
+    }
+    state.profileEmail = '';
+    state.profileName = '';
+    renderAuthStatus();
+    return false;
+  } catch {
+    state.profileEmail = '';
+    state.profileName = '';
+    renderAuthStatus();
+    return false;
+  }
+}
+
+async function loadSitesDatalist(org) {
+  if (!org) return;
+  try {
+    const res = await api.listSites(org);
+    const datalist = $('site-datalist');
+    datalist.innerHTML = '';
+    if (res.ok && Array.isArray(res.data?.sites)) {
+      res.data.sites.forEach((s) => {
+        const opt = document.createElement('option');
+        opt.value = typeof s === 'string' ? s : s.name;
+        datalist.appendChild(opt);
+      });
+    }
+  } catch {
+    // Non-critical autocomplete
+  }
+}
+
+async function fetchUsers() {
+  const org = $('org-input').value.trim();
+  const site = $('site-input').value.trim();
+  if (!org) return;
+
+  showBanner('');
+  const fetchBtn = $('fetch-btn');
+  fetchBtn.disabled = true;
+  fetchBtn.textContent = 'Loading...';
+
+  try {
+    // Sync URL query params for easy sharing/reloading
+    const params = new URLSearchParams();
+    params.set('org', org);
+    if (site) params.set('site', site);
+    window.history.replaceState(null, '', `?${params.toString()}`);
+
+    await verifyProfile();
+    loadSitesDatalist(org);
+
+    if (site) {
+      const res = await api.getSiteAccess(org, site);
+      if (res.status === 401) {
+        showBanner('Authentication required (401). Click "Auth" to sign in or paste your x-auth-token.', 'warn');
+        $('auth-dialog').showModal();
+        return;
+      }
+      if (!res.ok) {
+        showBanner(`Failed to load site users: ${res.error}`, 'error');
+        return;
+      }
+
+      state.org = org;
+      state.site = site;
+      state.scope = 'site';
+      state.originalSiteAccess = res.data;
+      state.users = parseUsersFromAccessConfig(res.data);
+      state.selected.clear();
+      state.lastCheckedEmail = null;
+
+      // Also fetch org users for the read-only inherited section
+      state.inheritedUsers = [];
+      try {
+        const orgRes = await api.getOrgUsers(org);
+        if (orgRes.ok && Array.isArray(orgRes.data)) {
+          state.inheritedUsers = orgRes.data;
+        }
+      } catch {
+        // Optional
+      }
+    } else {
+      const res = await api.getOrgUsers(org);
+      if (res.status === 401) {
+        showBanner('Authentication required (401). Click "Auth" to sign in or paste your x-auth-token.', 'warn');
+        $('auth-dialog').showModal();
+        return;
+      }
+      if (!res.ok) {
+        showBanner(`Failed to load organization users: ${res.error}`, 'error');
+        return;
+      }
+
+      state.org = org;
+      state.site = '';
+      state.scope = 'org';
+      state.originalSiteAccess = null;
+      state.inheritedUsers = [];
+      state.users = Array.isArray(res.data)
+        ? res.data.map((u) => ({ email: u.email, roles: u.roles || [], id: u.id }))
+        : [];
+      state.selected.clear();
+      state.lastCheckedEmail = null;
+    }
+
+    // Update workspace UI
+    $('workspace').classList.remove('hidden');
+    $('bulk-add-btn').disabled = false;
+    $('export-csv-btn').disabled = false;
+    $('backup-json-btn').disabled = false;
+
+    const pill = $('scope-pill');
+    pill.textContent = state.scope === 'site' ? 'Site Access' : 'Organization Users';
+    pill.className = `scope-pill ${state.scope}`;
+    $('scope-title').textContent = state.scope === 'site'
+      ? `${state.org} / ${state.site}`
+      : state.org;
+
+    renderFilterOptions();
+    renderUsersTable();
+    renderInheritedUsers();
+  } catch (err) {
+    showBanner(err.message || 'Failed to fetch users.', 'error');
+  } finally {
+    fetchBtn.disabled = false;
+    fetchBtn.textContent = 'Fetch Users';
+  }
+}
+
+/* ---------- Persistence Helpers ---------- */
+
+async function persistSiteUsers(nextUsers) {
+  const payload = buildAccessConfig(state.originalSiteAccess, nextUsers);
+  const res = await api.updateSiteAccess(state.org, state.site, payload);
+  if (!res.ok) {
+    throw new Error(res.error || `HTTP ${res.status}`);
+  }
+  state.originalSiteAccess = payload;
+  state.users = parseUsersFromAccessConfig(payload);
+}
+
+/* ---------- Bulk Add Modal ---------- */
+
+function computeBulkAddPlan() {
+  const raw = $('bulk-add-input').value;
+  const defaultRoles = getCheckedRoles($('bulk-add-roles'));
+  const conflictMode = document.querySelector('input[name="conflict-mode"]:checked').value;
+  const parsed = parseBulkInput(raw, defaultRoles);
+  const existingMap = new Map(state.users.map((u) => [u.email.toLowerCase(), u]));
+
+  return parsed.map((item) => {
+    if (!item.valid) {
+      return { ...item, action: 'invalid' };
+    }
+    if (!item.roles.length) {
+      return { ...item, valid: false, error: 'Select at least one role', action: 'invalid' };
+    }
+    const existing = existingMap.get(item.email.toLowerCase());
+    if (!existing) {
+      return { ...item, action: 'add' };
+    }
+    if (conflictMode === 'skip') {
+      return { ...item, existing, action: 'skip' };
+    }
+    if (conflictMode === 'merge') {
+      const merged = [...new Set([...existing.roles, ...item.roles])];
+      const changed = merged.length !== existing.roles.length;
+      return { ...item, existing, roles: merged, action: changed ? 'update' : 'skip' };
+    }
+    // replace
+    return { ...item, existing, action: 'update' };
+  });
+}
+
+function updateBulkAddPreview() {
+  const plan = computeBulkAddPlan();
+  const preview = $('bulk-add-preview');
+  const summary = $('bulk-add-summary');
+  const submit = $('bulk-add-submit');
+
+  if (plan.length === 0) {
+    preview.classList.add('hidden');
+    summary.textContent = '';
+    submit.disabled = true;
+    return;
+  }
+
+  const adds = plan.filter((p) => p.action === 'add');
+  const updates = plan.filter((p) => p.action === 'update');
+  const skips = plan.filter((p) => p.action === 'skip');
+  const invalids = plan.filter((p) => p.action === 'invalid');
+
+  preview.innerHTML = '';
+  plan.forEach((item) => {
+    const row = document.createElement('div');
+    row.className = `preview-row ${item.action}`;
+
+    const left = document.createElement('span');
+    left.textContent = item.email;
+
+    const right = document.createElement('span');
+    if (item.action === 'invalid') {
+      right.className = 'tag-invalid';
+      right.textContent = item.error;
+    } else if (item.action === 'add') {
+      right.className = 'tag-add';
+      right.textContent = `+ Add (${item.roles.join(', ')})`;
+    } else if (item.action === 'update') {
+      right.className = 'tag-update';
+      right.textContent = `↻ Update (${item.roles.join(', ')})`;
+    } else {
+      right.className = 'tag-skip';
+      right.textContent = 'Skip (already exists)';
+    }
+
+    row.append(left, right);
+    preview.appendChild(row);
+  });
+  preview.classList.remove('hidden');
+
+  const parts = [];
+  if (adds.length) parts.push(`${adds.length} add`);
+  if (updates.length) parts.push(`${updates.length} update`);
+  if (skips.length) parts.push(`${skips.length} skip`);
+  if (invalids.length) parts.push(`${invalids.length} invalid`);
+  summary.textContent = parts.join(' · ');
+
+  const actionable = adds.length + updates.length;
+  submit.disabled = actionable === 0 || invalids.length > 0;
+  submit.textContent = actionable > 0 ? `Apply (${actionable})` : 'Apply';
+}
+
+function openBulkAddModal() {
+  $('bulk-add-input').value = '';
+  $('bulk-add-progress').classList.add('hidden');
+  renderRoleCheckboxes($('bulk-add-roles'), ['publish'], updateBulkAddPreview);
+  updateBulkAddPreview();
+  $('bulk-add-dialog').showModal();
+  $('bulk-add-input').focus();
+}
+
+async function executeBulkAdd() {
+  const plan = computeBulkAddPlan().filter((p) => p.action === 'add' || p.action === 'update');
+  if (plan.length === 0) return;
+
+  const submit = $('bulk-add-submit');
+  const progress = $('bulk-add-progress');
+  submit.disabled = true;
+
+  try {
+    if (state.scope === 'site') {
+      const map = new Map(state.users.map((u) => [u.email.toLowerCase(), { ...u, roles: [...u.roles] }]));
+      plan.forEach((item) => {
+        map.set(item.email.toLowerCase(), { email: item.email, roles: [...item.roles] });
+      });
+      await persistSiteUsers([...map.values()]);
+      $('bulk-add-dialog').close();
+      renderFilterOptions();
+      renderUsersTable();
+      showToast(`Applied ${plan.length} user change(s) to site access.`, 'success');
+    } else {
+      let okCount = 0;
+      let failCount = 0;
+      for (let i = 0; i < plan.length; i += 1) {
+        const item = plan[i];
+        renderProgress(progress, i, plan.length, `Processing ${item.email}`);
+        const res = item.action === 'add'
+          ? await api.addOrgUser(state.org, { email: item.email, roles: item.roles })
+          : await api.updateOrgUser(state.org, {
+            id: item.existing.id,
+            email: item.existing.email,
+            roles: item.roles,
+          });
+        if (res.ok) okCount += 1;
+        else failCount += 1;
+      }
+      renderProgress(progress, plan.length, plan.length, 'Done');
+      $('bulk-add-dialog').close();
+      await fetchUsers();
+      showToast(
+        failCount
+          ? `${okCount} succeeded, ${failCount} failed (see API Log).`
+          : `Successfully applied ${okCount} org user change(s).`,
+        failCount ? 'error' : 'success',
+      );
+    }
+  } catch (err) {
+    showToast(`Bulk add failed: ${err.message}`, 'error');
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+/* ---------- Bulk Modify Roles Modal ---------- */
+
+function computeBulkModifyPlan() {
+  const selectedUsers = getSelectedUsers();
+  const mode = document.querySelector('input[name="modify-mode"]:checked').value;
+  const targetRoles = getCheckedRoles($('bulk-modify-roles'));
+
+  return selectedUsers.map((user) => {
+    let nextRoles;
+    if (mode === 'add') {
+      nextRoles = [...new Set([...user.roles, ...targetRoles])];
+    } else if (mode === 'remove') {
+      const removeSet = new Set(targetRoles);
+      nextRoles = user.roles.filter((r) => !removeSet.has(r));
+    } else {
+      nextRoles = [...targetRoles];
+    }
+
+    const beforeKey = [...user.roles].sort().join(',');
+    const afterKey = [...nextRoles].sort().join(',');
+    return {
+      user,
+      before: user.roles,
+      after: nextRoles,
+      changed: beforeKey !== afterKey,
+      emptyAfter: nextRoles.length === 0,
+    };
+  });
+}
+
+function updateBulkModifyPreview() {
+  const targetRoles = getCheckedRoles($('bulk-modify-roles'));
+  const plan = computeBulkModifyPlan();
+  const changed = plan.filter((p) => p.changed);
+  const emptied = plan.filter((p) => p.emptyAfter);
+
+  const warning = $('bulk-modify-warning');
+  if (emptied.length > 0) {
+    warning.textContent = `${emptied.length} user(s) would be left with 0 roles. Users must have at least 1 role (use Bulk Delete to remove users).`;
+    warning.classList.remove('hidden');
+  } else {
+    warning.classList.add('hidden');
+  }
+
+  const preview = $('bulk-modify-preview');
+  preview.innerHTML = '';
+  plan.forEach((item) => {
+    const row = document.createElement('div');
+    row.className = `preview-row ${item.emptyAfter ? 'invalid' : (item.changed ? '' : 'skip')}`;
+
+    const left = document.createElement('span');
+    left.textContent = item.user.email;
+
+    const right = document.createElement('span');
+    if (item.emptyAfter) {
+      right.className = 'tag-invalid';
+      right.textContent = `${item.before.join(', ')} → (no roles!)`;
+    } else if (item.changed) {
+      right.className = 'tag-update';
+      right.textContent = `${item.before.join(', ')} → ${item.after.join(', ')}`;
+    } else {
+      right.className = 'tag-skip';
+      right.textContent = `No change (${item.before.join(', ')})`;
+    }
+
+    row.append(left, right);
+    preview.appendChild(row);
+  });
+
+  $('bulk-modify-summary').textContent = `${changed.length} of ${plan.length} user(s) will change`;
+  const submit = $('bulk-modify-submit');
+  submit.disabled = targetRoles.length === 0 || changed.length === 0 || emptied.length > 0;
+}
+
+function openBulkModifyModal() {
+  const count = state.selected.size;
+  if (count === 0) return;
+  $('bulk-modify-title').textContent = `Bulk Modify Roles (${count} user${count === 1 ? '' : 's'})`;
+  $('bulk-modify-progress').classList.add('hidden');
+  document.querySelector('input[name="modify-mode"][value="add"]').checked = true;
+  renderRoleCheckboxes($('bulk-modify-roles'), [], updateBulkModifyPreview);
+  updateBulkModifyPreview();
+  $('bulk-modify-dialog').showModal();
+}
+
+async function executeBulkModify() {
+  const plan = computeBulkModifyPlan().filter((p) => p.changed && !p.emptyAfter);
+  if (plan.length === 0) return;
+
+  const submit = $('bulk-modify-submit');
+  const progress = $('bulk-modify-progress');
+  submit.disabled = true;
+
+  try {
+    if (state.scope === 'site') {
+      const updatesByEmail = new Map(plan.map((p) => [p.user.email.toLowerCase(), p.after]));
+      const nextUsers = state.users.map((u) => {
+        const key = u.email.toLowerCase();
+        return updatesByEmail.has(key) ? { ...u, roles: updatesByEmail.get(key) } : u;
+      });
+      await persistSiteUsers(nextUsers);
+      $('bulk-modify-dialog').close();
+      renderFilterOptions();
+      renderUsersTable();
+      showToast(`Updated roles for ${plan.length} user(s).`, 'success');
+    } else {
+      let okCount = 0;
+      let failCount = 0;
+      for (let i = 0; i < plan.length; i += 1) {
+        const item = plan[i];
+        renderProgress(progress, i, plan.length, `Updating ${item.user.email}`);
+        const res = await api.updateOrgUser(state.org, {
+          id: item.user.id,
+          email: item.user.email,
+          roles: item.after,
+        });
+        if (res.ok) okCount += 1;
+        else failCount += 1;
+      }
+      renderProgress(progress, plan.length, plan.length, 'Done');
+      $('bulk-modify-dialog').close();
+      await fetchUsers();
+      showToast(
+        failCount
+          ? `${okCount} updated, ${failCount} failed (see API Log).`
+          : `Updated roles for ${okCount} org user(s).`,
+        failCount ? 'error' : 'success',
+      );
+    }
+  } catch (err) {
+    showToast(`Bulk modify failed: ${err.message}`, 'error');
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+/* ---------- Bulk Delete Modal ---------- */
+
+function openBulkDeleteModal() {
+  const targets = getSelectedUsers();
+  if (targets.length === 0) return;
+
+  const remaining = state.users.length - targets.length;
+  $('bulk-delete-title').textContent = `Delete ${targets.length} User${targets.length === 1 ? '' : 's'}`;
+  $('bulk-delete-desc').textContent = state.scope === 'site'
+    ? `This will remove ${targets.length} user(s) from ${state.org}/${state.site}. ${remaining} user(s) will remain.`
+    : `This will remove ${targets.length} user(s) from organization ${state.org}. They will lose inherited org access across all sites.`;
+
+  // Safety warnings
+  const warnings = [];
+  const me = state.profileEmail.toLowerCase();
+  if (me && targets.some((u) => u.email.toLowerCase() === me)) {
+    warnings.push('You are included in the deletion list and may lock yourself out.');
+  }
+  const remainingAdmins = state.users.filter(
+    (u) => !state.selected.has(u.email.toLowerCase()) && u.roles.includes('admin'),
+  );
+  const hadAdmins = state.users.some((u) => u.roles.includes('admin'));
+  if (hadAdmins && remainingAdmins.length === 0) {
+    warnings.push('This removes all remaining admin users from this scope.');
+  }
+
+  const warnEl = $('bulk-delete-warning');
+  if (warnings.length) {
+    warnEl.textContent = warnings.join(' ');
+    warnEl.classList.remove('hidden');
+  } else {
+    warnEl.classList.add('hidden');
+  }
+
+  const list = $('bulk-delete-list');
+  list.innerHTML = '';
+  targets
+    .sort((a, b) => a.email.localeCompare(b.email))
+    .forEach((u) => {
+      const div = document.createElement('div');
+      div.textContent = `${u.email} (${u.roles.join(', ')})`;
+      list.appendChild(div);
+    });
+
+  const confirmWord = targets.length > 1 ? `DELETE ${targets.length}` : 'DELETE';
+  $('bulk-delete-confirm-word').textContent = confirmWord;
+  const input = $('bulk-delete-confirm-input');
+  input.value = '';
+  input.placeholder = confirmWord;
+  input.dataset.expected = confirmWord;
+
+  $('bulk-delete-submit').disabled = true;
+  $('bulk-delete-progress').classList.add('hidden');
+  $('bulk-delete-dialog').showModal();
+  input.focus();
+}
+
+async function executeBulkDelete() {
+  const targets = getSelectedUsers();
+  if (targets.length === 0) return;
+
+  const submit = $('bulk-delete-submit');
+  const progress = $('bulk-delete-progress');
+  submit.disabled = true;
+
+  try {
+    if (state.scope === 'site') {
+      const nextUsers = state.users.filter((u) => !state.selected.has(u.email.toLowerCase()));
+      await persistSiteUsers(nextUsers);
+      state.selected.clear();
+      $('bulk-delete-dialog').close();
+      renderFilterOptions();
+      renderUsersTable();
+      showToast(`Deleted ${targets.length} user(s) from ${state.org}/${state.site}.`, 'success');
+    } else {
+      let okCount = 0;
+      let failCount = 0;
+      for (let i = 0; i < targets.length; i += 1) {
+        const u = targets[i];
+        renderProgress(progress, i, targets.length, `Deleting ${u.email}`);
+        const res = await api.deleteOrgUser(state.org, u.id);
+        if (res.ok) okCount += 1;
+        else failCount += 1;
+      }
+      renderProgress(progress, targets.length, targets.length, 'Done');
+      state.selected.clear();
+      $('bulk-delete-dialog').close();
+      await fetchUsers();
+      showToast(
+        failCount
+          ? `${okCount} deleted, ${failCount} failed (see API Log).`
+          : `Deleted ${okCount} org user(s).`,
+        failCount ? 'error' : 'success',
+      );
+    }
+  } catch (err) {
+    showToast(`Bulk delete failed: ${err.message}`, 'error');
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+/* ---------- Single User Edit Modal ---------- */
+
+function openEditUserModal(user) {
+  state.editingUser = user;
+  $('edit-user-title').textContent = `Edit ${user.email}`;
+  renderRoleCheckboxes($('edit-user-roles'), user.roles, () => {
+    $('edit-user-save-btn').disabled = getCheckedRoles($('edit-user-roles')).length === 0;
+  });
+  $('edit-user-save-btn').disabled = user.roles.length === 0;
+  $('edit-user-dialog').showModal();
+}
+
+async function saveSingleUser() {
+  const user = state.editingUser;
+  if (!user) return;
+  const roles = getCheckedRoles($('edit-user-roles'));
+  if (roles.length === 0) return;
+
+  const btn = $('edit-user-save-btn');
+  btn.disabled = true;
+  try {
+    if (state.scope === 'site') {
+      const nextUsers = state.users.map((u) => (
+        u.email.toLowerCase() === user.email.toLowerCase() ? { ...u, roles } : u
+      ));
+      await persistSiteUsers(nextUsers);
+      renderFilterOptions();
+      renderUsersTable();
+    } else {
+      const res = await api.updateOrgUser(state.org, { id: user.id, email: user.email, roles });
+      if (!res.ok) throw new Error(res.error);
+      await fetchUsers();
+    }
+    $('edit-user-dialog').close();
+    showToast(`Updated ${user.email}.`, 'success');
+  } catch (err) {
+    showToast(`Failed to update user: ${err.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- Event Wiring ---------- */
+
+function initEvents() {
+  // Generic modal close buttons
+  document.querySelectorAll('dialog.modal').forEach((dlg) => {
+    dlg.querySelectorAll('[data-close]').forEach((btn) => {
+      btn.addEventListener('click', () => dlg.close());
+    });
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) dlg.close();
+    });
+  });
+
+  // Topbar
+  $('auth-btn').addEventListener('click', () => {
+    $('token-input').value = api.getToken();
+    $('auth-dialog').showModal();
+  });
+
+  $('log-toggle-btn').addEventListener('click', () => {
+    $('log-panel').classList.toggle('hidden');
+  });
+
+  $('clear-log-btn').addEventListener('click', () => {
+    state.logs = [];
+    renderLogs();
+  });
+
+  // Auth modal
+  $('save-token-btn').addEventListener('click', async () => {
+    api.setToken($('token-input').value);
+    const ok = await verifyProfile();
+    $('auth-dialog').close();
+    if (ok) {
+      showToast(`Authenticated as ${state.profileEmail}.`, 'success');
+      if ($('org-input').value.trim()) fetchUsers();
+    } else if (api.hasToken()) {
+      showToast('Token saved, but /profile returned unauthorized. Check that your token is valid.', 'error');
+    } else {
+      showToast('Token cleared (using browser session cookies).', 'info');
+    }
+  });
+
+  $('clear-token-btn').addEventListener('click', () => {
+    $('token-input').value = '';
+    api.setToken('');
+    verifyProfile();
+    showToast('Token cleared.', 'info');
+  });
+
+  $('popup-login-btn').addEventListener('click', () => {
+    const org = $('org-input').value.trim();
+    const site = $('site-input').value.trim();
+    const popup = window.open(api.getLoginUrl(org, site), 'aem-admin-login', 'width=600,height=700');
+    if (popup) {
+      const timer = setInterval(async () => {
+        if (popup.closed) {
+          clearInterval(timer);
+          const ok = await verifyProfile();
+          if (ok) {
+            $('auth-dialog').close();
+            showToast(`Signed in as ${state.profileEmail}.`, 'success');
+            if ($('org-input').value.trim()) fetchUsers();
+          }
+        }
+      }, 600);
+    }
+  });
+
+  // Connection form
+  $('connect-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    fetchUsers();
+  });
+
+  $('bulk-add-btn').addEventListener('click', openBulkAddModal);
+
+  $('export-csv-btn').addEventListener('click', () => {
+    const name = state.scope === 'site'
+      ? `${state.org}-${state.site}-users.csv`
+      : `${state.org}-org-users.csv`;
+    downloadFile(name, usersToCsv(state.users), 'text/csv;charset=utf-8');
+  });
+
+  $('backup-json-btn').addEventListener('click', () => {
+    const name = state.scope === 'site'
+      ? `${state.org}-${state.site}-access-backup.json`
+      : `${state.org}-org-users-backup.json`;
+    const payload = state.scope === 'site' ? state.originalSiteAccess : state.users;
+    downloadFile(name, JSON.stringify(payload, null, 2), 'application/json');
+  });
+
+  // Filters
+  $('search-input').addEventListener('input', (e) => {
+    state.search = e.target.value;
+    renderUsersTable();
+  });
+
+  $('domain-filter').addEventListener('change', (e) => {
+    state.domainFilter = e.target.value;
+    renderUsersTable();
+  });
+
+  $('role-filter').addEventListener('change', (e) => {
+    state.roleFilter = e.target.value;
+    renderUsersTable();
+  });
+
+  $('reset-filters-btn').addEventListener('click', () => {
+    state.search = '';
+    state.domainFilter = '';
+    state.roleFilter = '';
+    $('search-input').value = '';
+    $('domain-filter').value = '';
+    $('role-filter').value = '';
+    renderUsersTable();
+  });
+
+  // Sorting
+  document.querySelectorAll('.sort-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const col = btn.dataset.sort;
+      if (state.sortBy === col) {
+        state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+      } else {
+        state.sortBy = col;
+        state.sortDir = 'asc';
+      }
+      renderUsersTable();
+    });
+  });
+
+  // Selection controls
+  $('select-all-checkbox').addEventListener('change', (e) => {
+    const visible = getFilteredUsers();
+    visible.forEach((u) => {
+      const key = u.email.toLowerCase();
+      if (e.target.checked) state.selected.add(key);
+      else state.selected.delete(key);
+    });
+    renderUsersTable();
+  });
+
+  $('select-filtered-btn').addEventListener('click', () => {
+    getFilteredUsers().forEach((u) => state.selected.add(u.email.toLowerCase()));
+    renderUsersTable();
+  });
+
+  const clearSelection = () => {
+    state.selected.clear();
+    state.lastCheckedEmail = null;
+    renderUsersTable();
+  };
+  $('clear-selection-btn').addEventListener('click', clearSelection);
+  $('bulk-clear-btn').addEventListener('click', clearSelection);
+
+  $('bulk-invert-btn').addEventListener('click', () => {
+    getFilteredUsers().forEach((u) => {
+      const key = u.email.toLowerCase();
+      if (state.selected.has(key)) state.selected.delete(key);
+      else state.selected.add(key);
+    });
+    renderUsersTable();
+  });
+
+  // Bulk action buttons
+  $('bulk-modify-btn').addEventListener('click', openBulkModifyModal);
+  $('bulk-delete-btn').addEventListener('click', openBulkDeleteModal);
+  $('bulk-export-btn').addEventListener('click', () => {
+    const selected = getSelectedUsers();
+    downloadFile(`${state.org}-${state.site || 'org'}-selected-users.csv`, usersToCsv(selected), 'text/csv;charset=utf-8');
+  });
+
+  // Bulk Add events
+  $('bulk-add-input').addEventListener('input', updateBulkAddPreview);
+  document.querySelectorAll('input[name="conflict-mode"]').forEach((r) => {
+    r.addEventListener('change', updateBulkAddPreview);
+  });
+  $('bulk-add-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    $('bulk-add-input').value = await file.text();
+    e.target.value = '';
+    updateBulkAddPreview();
+  });
+  $('bulk-add-submit').addEventListener('click', executeBulkAdd);
+
+  // Bulk Modify events
+  document.querySelectorAll('input[name="modify-mode"]').forEach((r) => {
+    r.addEventListener('change', updateBulkModifyPreview);
+  });
+  $('bulk-modify-submit').addEventListener('click', executeBulkModify);
+
+  // Bulk Delete events
+  $('bulk-delete-confirm-input').addEventListener('input', (e) => {
+    const expected = e.target.dataset.expected || 'DELETE';
+    $('bulk-delete-submit').disabled = e.target.value.trim() !== expected;
+  });
+  $('bulk-delete-submit').addEventListener('click', executeBulkDelete);
+
+  // Single Edit events
+  $('edit-user-save-btn').addEventListener('click', saveSingleUser);
+  $('edit-user-delete-btn').addEventListener('click', () => {
+    const user = state.editingUser;
+    if (!user) return;
+    $('edit-user-dialog').close();
+    state.selected.clear();
+    state.selected.add(user.email.toLowerCase());
+    renderUsersTable();
+    openBulkDeleteModal();
+  });
+}
+
+/* ---------- Boot ---------- */
+
+async function init() {
+  initEvents();
+  renderAuthStatus();
+
+  const params = new URLSearchParams(window.location.search);
+  const org = params.get('org') || '';
+  const site = params.get('site') || '';
+  if (org) $('org-input').value = org;
+  if (site) $('site-input').value = site;
+
+  await verifyProfile();
+  if (org) {
+    fetchUsers();
+  }
+}
+
+init();
