@@ -150,7 +150,7 @@ function login() {
   if (!org) {
     console.error('\n❌ No valid token found, and a login needs your organization (site is optional).');
     console.error('   Run the command again with it, for example:');
-    console.error('   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface\n');
+    console.error('   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - <org> [site]\n');
     process.exit(1);
   }
 

@@ -31,19 +31,19 @@ A static, zero-build, browser-only web UI for managing **AEM Edge Delivery Servi
 Open the app with your organization and site, for example:
 
 ```
-https://main--aem-user-admin--scherneff.aem.live/index.html?org=scherneff&site=microsoft-surface
+https://main--aem-user-admin--scherneff.aem.live/index.html?org=<org>&site=<site>
 ```
 
 1. **Get your token.** Click **Login**, enter your **Organization** (required) and **Site** (optional), then click **Copy command** and run it in Terminal. Or run it directly:
    ```bash
-   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface
+   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - <org> [site]
    ```
    - If you already have a valid token (in `~/.aem/ims-token.json`), it's copied to your clipboard right away.
    - If you don't have one yet, or it expires within 30 minutes, your browser opens a login page first. Sign in, then click **Send** on the Adobe confirmation page (that page is shown by `admin.hlx.page` to pass the token to the terminal) — the new token is saved, copied, and the terminal comes back to the front automatically. If the browser then shows "This site can't be reached" for localhost, ignore it and close that tab; the token already arrived.
    - Needs Node.js. The org/site are only used for the login page. Without a site you sign in with Adobe ID; add the site if your project uses Google or Microsoft sign-in.
 2. **Paste the token into the Token box.** In the Login dialog, click in the Token box, press **Cmd+A** (selects any existing text), then **Cmd+V**.
 3. **Save & Verify.** A green dot with your name at the top means it worked. The name badge shows how long the login has left.
-4. Click **Fetch Users** if the list is empty. Check Organization and Site are exactly right (e.g. `scherneff` / `microsoft-surface`) — a wrong pair shows `404 config for site not found` in the API Log.
+4. Click **Fetch Users** if the list is empty. Check Organization and Site are exactly right (`org name` / `site name`) — a wrong pair shows `404 config for site not found` in the API Log.
 
 Notes:
 
@@ -51,7 +51,7 @@ Notes:
 - Tokens last about 24 hours. The app checks every minute: the dot turns orange and a banner appears 30 minutes before expiry, and red when it has expired. Then repeat steps 1–3.
 - To force a fresh login (e.g. to test it), add `--refresh` before the org/site:
   ```bash
-  curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - --refresh scherneff microsoft-surface
+  curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - --refresh <org> [site]
   ```
   This ignores the cached token in `~/.aem/ims-token.json` and opens the browser login, then saves and copies the new token.
 

@@ -699,7 +699,7 @@ async function fetchUsers() {
   const org = $('org-input').value.trim();
   const site = $('site-input').value.trim();
   if (!org) {
-    showBanner('Enter an organization first (e.g. scherneff), then click Fetch Users.', 'warn');
+    showBanner('Enter an organization (org name) first, then click Fetch Users.', 'warn');
     $('org-input').focus();
     return;
   }
@@ -1717,8 +1717,8 @@ function initEvents() {
         showToast(`Logged in as ${state.profileEmail}.`, 'success');
         fetchUsers();
       } else {
-        showToast(`Logged in as ${state.profileEmail}. Now enter an organization (e.g. scherneff) and click Fetch Users.`, 'success');
-        showBanner('Logged in. Enter an organization (e.g. scherneff) and site (e.g. microsoft-surface), then click Fetch Users.', 'info');
+        showToast(`Logged in as ${state.profileEmail}. Now enter an org name and click Fetch Users.`, 'success');
+        showBanner('Logged in. Enter an org name (and site name, if needed), then click Fetch Users.', 'info');
         $('org-input').focus();
       }
     } else {
