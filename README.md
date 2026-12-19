@@ -34,7 +34,7 @@ Open the app with your organization and site, for example:
 https://main--aem-user-admin--scherneff.aem.live/index.html?org=scherneff&site=microsoft-surface
 ```
 
-1. **Copy your token.** In Terminal, run:
+1. **Copy your token.** In Terminal, run (or click **Copy command** in the Auth dialog, then paste into Terminal):
    ```bash
    node -e "console.log(JSON.parse(require('fs').readFileSync(process.env.HOME+'/.aem/ims-token.json')).authToken)" | pbcopy
    ```

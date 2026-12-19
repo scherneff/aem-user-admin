@@ -1068,6 +1068,29 @@ function initEvents() {
   });
 
   // Auth modal
+  $('copy-token-cmd-btn').addEventListener('click', async () => {
+    const command = $('token-copy-command').textContent.trim();
+    try {
+      await navigator.clipboard.writeText(command);
+      showToast('Terminal command copied — paste it into Terminal and press Enter.', 'success');
+    } catch {
+      // Fallback for contexts where the async clipboard API is unavailable.
+      const range = document.createRange();
+      range.selectNodeContents($('token-copy-command'));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const copied = document.execCommand('copy');
+      selection.removeAllRanges();
+      showToast(
+        copied
+          ? 'Terminal command copied — paste it into Terminal and press Enter.'
+          : 'Select the command text above and copy it manually (Cmd+C).',
+        copied ? 'success' : 'info',
+      );
+    }
+  });
+
   $('save-token-btn').addEventListener('click', async () => {
     api.setToken($('token-input').value);
     const ok = await verifyProfile();
