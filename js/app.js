@@ -440,9 +440,9 @@ function renderLogs() {
 
 /* ---------- Data Loading ---------- */
 
-async function verifyProfile() {
+async function verifyProfile(org = $('org-input').value.trim(), site = $('site-input').value.trim()) {
   try {
-    const res = await api.getProfile();
+    const res = await api.getProfile(org, site);
     if (res.ok && res.data?.profile) {
       state.profileEmail = res.data.profile.email || '';
       state.profileName = res.data.profile.name || '';

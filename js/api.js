@@ -7,6 +7,7 @@
 
 const ADMIN_ORIGIN = 'https://admin.hlx.page';
 const TOKEN_STORAGE_KEY = 'aem-user-admin-token';
+const SIDEKICK_ID = 'igkmdomcgoebiipaifhmpfjhbjccggml';
 
 export class AdminApiClient {
   constructor({ onLog } = {}) {
@@ -101,7 +102,10 @@ export class AdminApiClient {
     };
   }
 
-  async getProfile() {
+  async getProfile(org, site) {
+    if (org && site) {
+      return this.request('GET', `/profile/${encodeURIComponent(org)}/${encodeURIComponent(site)}`);
+    }
     return this.request('GET', '/profile');
   }
 
@@ -159,12 +163,13 @@ export class AdminApiClient {
   }
 
   getLoginUrl(org, site) {
+    const ext = `extensionId=${encodeURIComponent(localStorage.getItem('aem-sidekick-id')?.trim() || SIDEKICK_ID)}`;
     if (org && site) {
-      return `${ADMIN_ORIGIN}/login/${encodeURIComponent(org)}/${encodeURIComponent(site)}/main?selectAccount=true`;
+      return `${ADMIN_ORIGIN}/login/${encodeURIComponent(org)}/${encodeURIComponent(site)}/main?${ext}&selectAccount=true`;
     }
     if (org) {
-      return `${ADMIN_ORIGIN}/login/${encodeURIComponent(org)}?selectAccount=true`;
+      return `${ADMIN_ORIGIN}/login/${encodeURIComponent(org)}?${ext}&selectAccount=true`;
     }
-    return `${ADMIN_ORIGIN}/login?selectAccount=true`;
+    return `${ADMIN_ORIGIN}/login?${ext}&selectAccount=true`;
   }
 }
