@@ -17,6 +17,7 @@ const state = {
   scope: 'site', // 'site' | 'org'
   profileEmail: '',
   profileName: '',
+  sitesOrg: '', // org whose sites are loaded in the Site datalist
   users: [], // [{ email, roles: string[], id?: string }]
   originalSiteAccess: null,
   inheritedUsers: [],
@@ -463,16 +464,23 @@ async function verifyProfile(org = $('org-input').value.trim(), site = $('site-i
 
 async function loadSitesDatalist(org) {
   if (!org) return;
+  const datalist = $('site-datalist');
+  if (org !== state.sitesOrg) datalist.innerHTML = '';
   try {
     const res = await api.listSites(org);
-    const datalist = $('site-datalist');
-    datalist.innerHTML = '';
     if (res.ok && Array.isArray(res.data?.sites)) {
+      datalist.innerHTML = '';
       res.data.sites.forEach((s) => {
+        const name = typeof s === 'string' ? s : s.name;
+        if (!name) return;
         const opt = document.createElement('option');
-        opt.value = typeof s === 'string' ? s : s.name;
+        opt.value = name;
+        // Chrome renders datalist rows from the label/text, not the value
+        // alone — without text the dropdown shows blank rows.
+        opt.textContent = name;
         datalist.appendChild(opt);
       });
+      state.sitesOrg = org;
     }
   } catch {
     // Non-critical autocomplete
@@ -1122,6 +1130,21 @@ function initEvents() {
   $('connect-form').addEventListener('submit', (e) => {
     e.preventDefault();
     fetchUsers();
+  });
+
+  // Populate the Site dropdown as soon as an organization is entered,
+  // without waiting for Fetch Users.
+  let sitesLoadTimer;
+  $('org-input').addEventListener('input', () => {
+    const org = $('org-input').value.trim();
+    clearTimeout(sitesLoadTimer);
+    if (!org) {
+      state.sitesOrg = '';
+      $('site-datalist').innerHTML = '';
+      return;
+    }
+    if (org === state.sitesOrg) return;
+    sitesLoadTimer = setTimeout(() => loadSitesDatalist(org), 400);
   });
 
   $('bulk-add-btn').addEventListener('click', openBulkAddModal);
