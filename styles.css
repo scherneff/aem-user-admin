@@ -933,6 +933,8 @@ dialog.modal::backdrop {
   font-family: var(--s2-mono);
   font-size: 11px;
   overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Roles Grid inside Modals */
