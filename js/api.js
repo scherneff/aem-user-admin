@@ -1,8 +1,14 @@
 /**
  * Pure browser fetch client for AEM Edge Delivery Services Admin API (admin.hlx.page).
  * Supports both:
- *  - x-auth-token header (from ~/.aem/ims-token.json or API key)
- *  - Browser session cookies (credentials: 'include') when hosted on *.aem.live / *.aem.page
+ *  - A pasted token, sent as `Authorization: token <token>` (from ~/.aem/ims-token.json
+ *    or API key). The Admin API prioritises this header over `x-auth-token`, which matters
+ *    because AEM Sidekick's declarativeNetRequest rule overwrites `x-auth-token` on
+ *    requests from *.aem.live origins — where the injected token is rejected with
+ *    403 `[admin] not authorized` (only trusted origins such as tools.aem.live and
+ *    http://localhost:3000 may use Sidekick's injected token).
+ *  - Sidekick-injected `x-auth-token` (no pasted token), which works from trusted
+ *    origins only (e.g. http://localhost:3000).
  */
 
 const ADMIN_ORIGIN = 'https://admin.hlx.page';
@@ -16,7 +22,8 @@ export class AdminApiClient {
   }
 
   setToken(token) {
-    this.token = (token || '').trim();
+    // Accept a raw JWT as pasted, or with a copied `token ` / `Bearer ` prefix.
+    this.token = (token || '').trim().replace(/^(?:bearer|token)\s+/i, '');
     if (this.token) {
       sessionStorage.setItem(TOKEN_STORAGE_KEY, this.token);
     } else {
@@ -36,7 +43,10 @@ export class AdminApiClient {
     const url = `${ADMIN_ORIGIN}${path}`;
     const headers = {};
     if (this.token) {
-      headers['x-auth-token'] = this.token;
+      // Not `x-auth-token`: Sidekick overwrites that header via declarativeNetRequest
+      // on *.aem.live pages, and the injected token is rejected there (403).
+      // `Authorization: token …` is accepted by the Admin API and takes precedence.
+      headers.Authorization = `token ${this.token}`;
     }
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';

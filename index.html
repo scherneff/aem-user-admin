@@ -216,9 +216,11 @@
       </div>
       <div class="modal-body">
         <div class="auth-section">
-          <h4>Option 1: Paste <code>x-auth-token</code> or API Key (works anywhere)</h4>
+          <h4>Option 1: Paste token or API Key (works anywhere)</h4>
           <p class="help-text">
-            Stored in <code>sessionStorage</code> for this browser tab only. Works from <code>localhost</code> or any static host without cookie restrictions.
+            Stored in <code>sessionStorage</code> for this browser tab only. Sent as
+            <code>Authorization: token …</code>, so it also works on the hosted
+            <code>*.aem.live</code> page even with AEM Sidekick installed.
           </p>
           <div class="field">
             <label for="token-input">Token</label>
@@ -233,9 +235,13 @@
         <hr class="divider" />
 
         <div class="auth-section">
-          <h4>Option 2: AEM Sidekick Sign-In (for <code>*.aem.live</code> / <code>*.aem.page</code>)</h4>
+          <h4>Option 2: AEM Sidekick Sign-In (only at <code>http://localhost:3000</code>)</h4>
           <p class="help-text">
-            Opens <code>admin.hlx.page/login</code> with AEM Sidekick enabled. Once you sign in, the popup closes automatically and Sidekick attaches your auth token for that org.
+            Sidekick-injected tokens are only accepted by the Admin API from trusted origins
+            (<code>tools.aem.live</code> and <code>http://localhost:3000</code>); on a hosted
+            <code>*.aem.live</code> page they return <code>403 [admin] not authorized</code>.
+            To use Sidekick auth, serve this app locally on port <code>3000</code> exactly,
+            then sign in here — the popup closes automatically once Sidekick has your token for that org.
           </p>
           <button type="button" id="popup-login-btn" class="btn btn-secondary">
             Sign in via AEM Sidekick
