@@ -176,7 +176,7 @@ function renderAuthStatus() {
 
   if (state.profileEmail) {
     dot.className = 'status-dot dot-ok';
-    label.textContent = api.localProxy ? 'Local Auth' : (api.hasToken() ? 'Token Auth' : 'Signed In');
+    label.textContent = api.hasToken() ? 'Token Auth' : 'Sidekick Auth';
     badge.textContent = state.profileName
       ? `${state.profileName} (${state.profileEmail})`
       : state.profileEmail;
@@ -1085,20 +1085,10 @@ function initEvents() {
     showToast('Token cleared.', 'info');
   });
 
-  $('popup-login-btn').addEventListener('click', async () => {
+  $('popup-login-btn').addEventListener('click', () => {
     const org = $('org-input').value.trim();
     const site = $('site-input').value.trim();
-    let loginUrl = api.getLoginUrl(org, site);
-    if (api.localProxy) {
-      try {
-        const res = await api.startLocalLogin(org, site);
-        loginUrl = res.loginUrl;
-      } catch (err) {
-        showToast(err.message, 'error');
-        return;
-      }
-    }
-    const popup = window.open(loginUrl, 'aem-admin-login', 'width=600,height=700');
+    const popup = window.open(api.getLoginUrl(org, site), 'aem-admin-login', 'width=600,height=700');
     if (popup) {
       const timer = setInterval(async () => {
         if (popup.closed) {
@@ -1262,10 +1252,6 @@ function initEvents() {
 
 async function init() {
   initEvents();
-  await api.detectLocalProxy();
-  if (api.localProxy) {
-    $('popup-login-btn').textContent = 'Sign in with Browser (Local Proxy)';
-  }
   renderAuthStatus();
 
   const params = new URLSearchParams(window.location.search);
