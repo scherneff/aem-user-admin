@@ -67,7 +67,7 @@ export class AdminApiClient {
       });
       throw new Error(
         `Network or CORS error calling ${method} ${path}. `
-        + 'If running locally without an x-auth-token, click "Auth" and paste a token.',
+        + 'Without a token, click "Login" and paste a token.',
       );
     }
 

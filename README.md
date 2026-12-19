@@ -34,11 +34,11 @@ Open the app with your organization and site, for example:
 https://main--aem-user-admin--scherneff.aem.live/index.html?org=scherneff&site=microsoft-surface
 ```
 
-1. **Copy your token.** In Terminal, run (or click **Copy command** in the Auth dialog, then paste into Terminal):
+1. **Copy your token.** In Terminal, run (or click **Copy command** in the Login dialog, then paste into Terminal):
    ```bash
    node -e "console.log(JSON.parse(require('fs').readFileSync(process.env.HOME+'/.aem/ims-token.json')).authToken)" | pbcopy
    ```
-2. **Paste it.** Click **Auth**, click in the Token box, press **Cmd+A** (selects any existing text), then **Cmd+V**.
+2. **Paste it.** Click **Login**, click in the Token box, press **Cmd+A** (selects any existing text), then **Cmd+V**.
 3. **Save & Verify.** A green dot with your name at the top means it worked.
 4. Click **Fetch Users** if the list is empty. Check Organization and Site are exactly right (e.g. `scherneff` / `microsoft-surface`) — a wrong pair shows `404 config for site not found` in the API Log.
 

@@ -177,7 +177,7 @@ function renderAuthStatus() {
 
   if (state.profileEmail) {
     dot.className = 'status-dot dot-ok';
-    label.textContent = api.hasToken() ? 'Token Auth' : 'Signed In';
+    label.textContent = 'Logged In';
     badge.textContent = state.profileName
       ? `${state.profileName} (${state.profileEmail})`
       : state.profileEmail;
@@ -188,7 +188,7 @@ function renderAuthStatus() {
     badge.classList.add('hidden');
   } else {
     dot.className = 'status-dot dot-neutral';
-    label.textContent = 'Auth';
+    label.textContent = 'Login';
     badge.classList.add('hidden');
   }
 }
@@ -514,7 +514,7 @@ async function fetchUsers() {
     if (site) {
       const res = await api.getSiteAccess(org, site);
       if (res.status === 401) {
-        showBanner('Authentication required (401). Click "Auth" to sign in or paste your token.', 'warn');
+        showBanner('Login required (401). Click "Login" to sign in or paste your token.', 'warn');
         $('auth-dialog').showModal();
         return;
       }
@@ -544,7 +544,7 @@ async function fetchUsers() {
     } else {
       const res = await api.getOrgUsers(org);
       if (res.status === 401) {
-        showBanner('Authentication required (401). Click "Auth" to sign in or paste your token.', 'warn');
+        showBanner('Login required (401). Click "Login" to sign in or paste your token.', 'warn');
         $('auth-dialog').showModal();
         return;
       }
@@ -1105,11 +1105,11 @@ function initEvents() {
     $('auth-dialog').close();
     if (ok) {
       if ($('org-input').value.trim()) {
-        showToast(`Authenticated as ${state.profileEmail}.`, 'success');
+        showToast(`Logged in as ${state.profileEmail}.`, 'success');
         fetchUsers();
       } else {
-        showToast(`Authenticated as ${state.profileEmail}. Now enter an organization (e.g. scherneff) and click Fetch Users.`, 'success');
-        showBanner('Authenticated. Enter an organization (e.g. scherneff) and site (e.g. microsoft-surface), then click Fetch Users.', 'info');
+        showToast(`Logged in as ${state.profileEmail}. Now enter an organization (e.g. scherneff) and click Fetch Users.`, 'success');
+        showBanner('Logged in. Enter an organization (e.g. scherneff) and site (e.g. microsoft-surface), then click Fetch Users.', 'info');
         $('org-input').focus();
       }
     } else if (api.hasToken()) {

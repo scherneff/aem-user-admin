@@ -26,13 +26,13 @@
       </div>
 
       <div class="topbar-actions">
-        <div id="profile-badge" class="profile-badge hidden" title="Authenticated user"></div>
+        <div id="profile-badge" class="profile-badge hidden" title="Logged-in user"></div>
         <button type="button" id="theme-toggle-btn" class="btn btn-ghost" title="Toggle Light / Dark theme" aria-label="Toggle Light / Dark theme">
           Dark
         </button>
         <button type="button" id="auth-btn" class="btn btn-secondary">
           <span id="auth-dot" class="status-dot dot-neutral"></span>
-          <span id="auth-btn-label">Auth</span>
+          <span id="auth-btn-label">Login</span>
         </button>
         <button type="button" id="log-toggle-btn" class="btn btn-ghost" title="Toggle API request log">
           API Log <span id="log-count" class="pill">0</span>
@@ -210,7 +210,7 @@
   <dialog id="auth-dialog" class="modal">
     <div class="modal-box">
       <div class="modal-header">
-        <h3>Authentication</h3>
+        <h3>Login</h3>
         <button type="button" class="icon-btn modal-close" data-close>&times;</button>
       </div>
       <div class="modal-body">
