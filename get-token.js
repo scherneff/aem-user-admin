@@ -10,6 +10,9 @@
  *   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - <org> [site]
  *   node get-token.js <org> [site]
  *
+ * Add --refresh to ignore the cached token and log in again (useful for
+ * testing the login flow, and it leaves a fresh valid token behind).
+ *
  * With a site, the login page picks the right sign-in provider for that site.
  * Without one, it signs in with Adobe ID.
  */
@@ -21,7 +24,9 @@ const http = require('http');
 const crypto = require('crypto');
 const { execSync, spawnSync } = require('child_process');
 
-const [org, site] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const forceLogin = args.some((a) => a === '--refresh' || a === '--force-login' || a === '-f');
+const [org, site] = args.filter((a) => !a.startsWith('-'));
 const TOKEN_PATH = path.join(os.homedir(), '.aem', 'ims-token.json');
 const MIN_REMAINING_SEC = 30 * 60;
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
@@ -165,13 +170,15 @@ function login() {
   }, LOGIN_TIMEOUT_MS).unref();
 }
 
-const cached = readCachedToken();
+const cached = forceLogin ? null : readCachedToken();
 const now = Math.floor(Date.now() / 1000);
 
 if (cached && cached.exp - now > MIN_REMAINING_SEC) {
   finish(cached.token, cached.exp, false);
 } else {
-  if (!cached) {
+  if (forceLogin) {
+    console.log('\nRefreshing: ignoring the saved token and logging in again.');
+  } else if (!cached) {
     console.log('\nNo saved token found — you need to log in once.');
   } else if (cached.exp <= now) {
     console.log('\nYour saved token has expired — logging in again.');

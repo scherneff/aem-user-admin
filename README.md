@@ -49,6 +49,11 @@ Notes:
 
 - The token is stored only in that browser tab; open a new tab and you paste it again.
 - Tokens last about 24 hours. The app checks every minute: the dot turns orange and a banner appears 30 minutes before expiry, and red when it has expired. Then repeat steps 1–3.
+- To force a fresh login (e.g. to test it), add `--refresh` before the org/site:
+  ```bash
+  curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - --refresh scherneff microsoft-surface
+  ```
+  This ignores the cached token in `~/.aem/ims-token.json` and opens the browser login, then saves and copies the new token.
 
 ## Project Structure
 
