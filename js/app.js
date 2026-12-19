@@ -482,7 +482,11 @@ async function loadSitesDatalist(org) {
 async function fetchUsers() {
   const org = $('org-input').value.trim();
   const site = $('site-input').value.trim();
-  if (!org) return;
+  if (!org) {
+    showBanner('Enter an organization first (e.g. scherneff), then click Fetch Users.', 'warn');
+    $('org-input').focus();
+    return;
+  }
 
   showBanner('');
   const fetchBtn = $('fetch-btn');
@@ -502,7 +506,7 @@ async function fetchUsers() {
     if (site) {
       const res = await api.getSiteAccess(org, site);
       if (res.status === 401) {
-        showBanner('Authentication required (401). Click "Auth" to sign in or paste your x-auth-token.', 'warn');
+        showBanner('Authentication required (401). Click "Auth" to sign in or paste your token.', 'warn');
         $('auth-dialog').showModal();
         return;
       }
@@ -532,7 +536,7 @@ async function fetchUsers() {
     } else {
       const res = await api.getOrgUsers(org);
       if (res.status === 401) {
-        showBanner('Authentication required (401). Click "Auth" to sign in or paste your x-auth-token.', 'warn');
+        showBanner('Authentication required (401). Click "Auth" to sign in or paste your token.', 'warn');
         $('auth-dialog').showModal();
         return;
       }
@@ -1069,8 +1073,14 @@ function initEvents() {
     const ok = await verifyProfile();
     $('auth-dialog').close();
     if (ok) {
-      showToast(`Authenticated as ${state.profileEmail}.`, 'success');
-      if ($('org-input').value.trim()) fetchUsers();
+      if ($('org-input').value.trim()) {
+        showToast(`Authenticated as ${state.profileEmail}.`, 'success');
+        fetchUsers();
+      } else {
+        showToast(`Authenticated as ${state.profileEmail}. Now enter an organization (e.g. scherneff) and click Fetch Users.`, 'success');
+        showBanner('Authenticated. Enter an organization (e.g. scherneff) and site (e.g. microsoft-surface), then click Fetch Users.', 'info');
+        $('org-input').focus();
+      }
     } else if (api.hasToken()) {
       showToast('Token saved, but /profile returned unauthorized. Check that your token is valid.', 'error');
     } else {
@@ -1096,8 +1106,14 @@ function initEvents() {
           const ok = await verifyProfile();
           if (ok) {
             $('auth-dialog').close();
-            showToast(`Signed in as ${state.profileEmail}.`, 'success');
-            if ($('org-input').value.trim()) fetchUsers();
+            if ($('org-input').value.trim()) {
+              showToast(`Signed in as ${state.profileEmail}.`, 'success');
+              fetchUsers();
+            } else {
+              showToast(`Signed in as ${state.profileEmail}. Now enter an organization (e.g. scherneff) and click Fetch Users.`, 'success');
+              showBanner('Signed in. Enter an organization (e.g. scherneff) and site (e.g. microsoft-surface), then click Fetch Users.', 'info');
+              $('org-input').focus();
+            }
           }
         }
       }, 600);
