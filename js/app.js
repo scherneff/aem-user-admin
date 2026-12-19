@@ -17,7 +17,10 @@ const state = {
   scope: 'site', // 'site' | 'org'
   profileEmail: '',
   profileName: '',
-  sitesOrg: '', // org whose sites are loaded in the Site datalist
+  sitesOrg: '', // org whose sites are loaded in state.sites
+  sites: [], // site names for the Site dropdown
+  sitesLoading: '', // org whose site list is being fetched
+  siteActive: -1, // keyboard-highlighted row in the Site dropdown
   users: [], // [{ email, roles: string[], id?: string }]
   originalSiteAccess: null,
   inheritedUsers: [],
@@ -549,28 +552,141 @@ async function verifyProfile(org = $('org-input').value.trim(), site = $('site-i
 }
 
 async function loadSitesDatalist(org) {
-  if (!org) return;
-  const datalist = $('site-datalist');
-  if (org !== state.sitesOrg) datalist.innerHTML = '';
+  if (!org || ['none', 'expired'].includes(getTokenState().status)) return;
+  if (org !== state.sitesOrg) {
+    state.sites = [];
+    state.sitesLoading = org;
+    if (isSiteListOpen()) renderSiteList();
+  }
   try {
     const res = await api.listSites(org);
-    if (res.ok && Array.isArray(res.data?.sites)) {
-      datalist.innerHTML = '';
-      res.data.sites.forEach((s) => {
-        const name = typeof s === 'string' ? s : s.name;
-        if (!name) return;
-        const opt = document.createElement('option');
-        opt.value = name;
-        // Chrome renders datalist rows from the label/text, not the value
-        // alone — without text the dropdown shows blank rows.
-        opt.textContent = name;
-        datalist.appendChild(opt);
-      });
+    if (res.ok && Array.isArray(res.data?.sites) && org === $('org-input').value.trim()) {
+      state.sites = res.data.sites
+        .map((s) => (typeof s === 'string' ? s : s.name))
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b));
       state.sitesOrg = org;
     }
   } catch {
     // Non-critical autocomplete
+  } finally {
+    if (state.sitesLoading === org) state.sitesLoading = '';
+    if (isSiteListOpen()) renderSiteList();
   }
+}
+
+/* ---------- Site dropdown ---------- */
+
+function isSiteListOpen() {
+  return !$('site-listbox').classList.contains('hidden');
+}
+
+function filteredSites() {
+  const q = $('site-input').value.trim().toLowerCase();
+  // Show everything when the box holds an exact site name (e.g. just picked),
+  // so re-opening lets you switch to another site.
+  if (!q || state.sites.includes($('site-input').value.trim())) return state.sites;
+  return state.sites.filter((s) => s.toLowerCase().includes(q));
+}
+
+function renderSiteList() {
+  const list = $('site-listbox');
+  list.innerHTML = '';
+  const org = $('org-input').value.trim();
+  const items = filteredSites();
+  const addNote = (text) => {
+    const li = document.createElement('li');
+    li.className = 'combo-empty';
+    li.textContent = text;
+    list.appendChild(li);
+  };
+  if (!org) {
+    addNote('Enter an organization first.');
+  } else if (state.sitesLoading === org && !state.sites.length) {
+    addNote('Loading sites…');
+  } else if (!state.sites.length) {
+    addNote(['none', 'expired'].includes(getTokenState().status)
+      ? 'Log in to see the list of sites.'
+      : 'No sites found for this organization.');
+  } else if (!items.length) {
+    addNote('No matching sites.');
+  }
+  items.forEach((name, i) => {
+    const li = document.createElement('li');
+    li.id = `site-option-${i}`;
+    li.setAttribute('role', 'option');
+    li.textContent = name;
+    li.dataset.value = name;
+    if (i === state.siteActive) li.classList.add('active');
+    list.appendChild(li);
+  });
+  const active = list.querySelector('li.active');
+  $('site-input').setAttribute('aria-activedescendant', active ? active.id : '');
+  active?.scrollIntoView({ block: 'nearest' });
+}
+
+function openSiteList() {
+  const org = $('org-input').value.trim();
+  if (org && org !== state.sitesOrg && state.sitesLoading !== org) loadSitesDatalist(org);
+  state.siteActive = -1;
+  $('site-listbox').classList.remove('hidden');
+  $('site-input').setAttribute('aria-expanded', 'true');
+  renderSiteList();
+}
+
+function closeSiteList() {
+  $('site-listbox').classList.add('hidden');
+  $('site-input').setAttribute('aria-expanded', 'false');
+  $('site-input').removeAttribute('aria-activedescendant');
+  state.siteActive = -1;
+}
+
+function pickSite(name) {
+  $('site-input').value = name;
+  closeSiteList();
+}
+
+function setupSiteCombo() {
+  const input = $('site-input');
+  const list = $('site-listbox');
+
+  input.addEventListener('mousedown', () => {
+    if (isSiteListOpen()) closeSiteList();
+    else openSiteList();
+  });
+  input.addEventListener('focus', () => {
+    if (!isSiteListOpen()) openSiteList();
+  });
+  input.addEventListener('input', () => {
+    if (!isSiteListOpen()) openSiteList();
+    state.siteActive = -1;
+    renderSiteList();
+  });
+  input.addEventListener('blur', closeSiteList);
+  input.addEventListener('keydown', (e) => {
+    const items = filteredSites();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isSiteListOpen()) openSiteList();
+      if (!items.length) return;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      state.siteActive = (state.siteActive + step + items.length) % items.length;
+      renderSiteList();
+    } else if (e.key === 'Enter' && isSiteListOpen() && state.siteActive >= 0 && items[state.siteActive]) {
+      e.preventDefault();
+      pickSite(items[state.siteActive]);
+    } else if (e.key === 'Escape' && isSiteListOpen()) {
+      e.preventDefault();
+      closeSiteList();
+    }
+  });
+
+  // mousedown (not click) so the input doesn't blur and close the list first.
+  list.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    const li = e.target.closest('li[data-value]');
+    if (li) pickSite(li.dataset.value);
+  });
 }
 
 async function fetchUsers() {
@@ -1253,6 +1369,8 @@ function initEvents() {
     fetchUsers();
   });
 
+  setupSiteCombo();
+
   // Populate the Site dropdown as soon as an organization is entered,
   // without waiting for Fetch Users.
   let sitesLoadTimer;
@@ -1261,7 +1379,7 @@ function initEvents() {
     clearTimeout(sitesLoadTimer);
     if (!org) {
       state.sitesOrg = '';
-      $('site-datalist').innerHTML = '';
+      state.sites = [];
       return;
     }
     if (org === state.sitesOrg) return;

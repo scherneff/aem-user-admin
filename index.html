@@ -60,15 +60,21 @@
           <label for="site-input">
             Site <span class="muted">(optional — leave blank for org-level users)</span>
           </label>
-          <input
-            id="site-input"
-            name="site"
-            type="text"
-            list="site-datalist"
-            placeholder="e.g. microsoft-surface"
-            autocomplete="off"
-          />
-          <datalist id="site-datalist"></datalist>
+          <div class="combo">
+            <input
+              id="site-input"
+              name="site"
+              type="text"
+              placeholder="e.g. microsoft-surface"
+              autocomplete="off"
+              spellcheck="false"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="site-listbox"
+            />
+            <ul id="site-listbox" class="combo-list hidden" role="listbox" aria-label="Sites"></ul>
+          </div>
         </div>
 
         <div class="connect-actions">

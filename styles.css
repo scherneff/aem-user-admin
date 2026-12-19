@@ -294,6 +294,53 @@ code {
   gap: 8px;
 }
 
+/* Site picker: a custom dropdown (the native datalist popup can't be styled). */
+.combo {
+  position: relative;
+}
+
+.combo-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  z-index: 50;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 360px;
+  overflow-y: auto;
+  background: var(--s2-bg-layer-1);
+  border: 1.5px solid var(--s2-gray-300);
+  border-radius: 0;
+  box-shadow: var(--s2-shadow-md);
+}
+
+.combo-list.hidden {
+  display: none;
+}
+
+.combo-list li {
+  padding: 9px 14px;
+  font-size: 14px;
+  color: var(--s2-gray-900);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.combo-list li.active,
+.combo-list li:hover {
+  background: var(--s2-accent-selected);
+}
+
+.combo-list li.combo-empty {
+  color: var(--s2-gray-600);
+  cursor: default;
+  background: none;
+}
+
 input[type="text"],
 input[type="search"],
 select,
@@ -657,6 +704,7 @@ button:focus-visible {
 }
 
 .col-check { width: 46px; text-align: center; }
+.col-email { min-width: 320px; }
 .col-domain { width: 200px; }
 .col-actions { width: 96px; text-align: right; }
 
@@ -687,7 +735,7 @@ button:focus-visible {
   gap: 8px;
   font-weight: 600;
   color: var(--s2-gray-900);
-  word-break: break-all;
+  white-space: nowrap;
 }
 
 .you-tag {
