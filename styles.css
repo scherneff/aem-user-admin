@@ -397,6 +397,7 @@ button:focus-visible {
   border: 1.5px solid transparent;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.08s ease;
 }
 
@@ -1169,6 +1170,102 @@ dialog.modal::backdrop {
 
 .toast-success { background: var(--s2-positive-900); }
 .toast-error { background: var(--s2-negative-900); }
+
+/* Help / README Modal */
+.readme-body {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--s2-gray-800);
+}
+
+.readme-body > :first-child { margin-top: 0; }
+.readme-body > :last-child { margin-bottom: 0; }
+
+.readme-body h1,
+.readme-body h2,
+.readme-body h3,
+.readme-body h4 {
+  color: var(--s2-gray-900);
+  font-weight: 800;
+  line-height: 1.3;
+  margin: 20px 0 10px;
+}
+
+.readme-body h1 {
+  font-size: 22px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--s2-gray-200);
+}
+
+.readme-body h2 {
+  font-size: 17px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--s2-gray-200);
+}
+
+.readme-body h3 { font-size: 15px; }
+.readme-body h4 { font-size: 14px; }
+
+.readme-body p {
+  margin: 0 0 12px;
+}
+
+.readme-body ul,
+.readme-body ol {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+
+.readme-body li {
+  margin: 4px 0;
+}
+
+.readme-body li > ul,
+.readme-body li > ol {
+  margin: 4px 0 6px;
+}
+
+.readme-body pre {
+  margin: 8px 0 12px;
+  padding: 12px 14px;
+  background: #131313;
+  color: #ebebeb;
+  border-radius: var(--s2-radius-md);
+  font-family: var(--s2-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.readme-body pre code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+.readme-body a {
+  color: var(--s2-accent-900);
+  text-decoration: none;
+}
+
+.readme-body a:hover {
+  text-decoration: underline;
+}
+
+.readme-body blockquote {
+  margin: 8px 0 12px;
+  padding: 4px 14px;
+  border-left: 3px solid var(--s2-gray-300);
+  color: var(--s2-gray-600);
+}
+
+.readme-body hr {
+  border: none;
+  border-top: 1px solid var(--s2-gray-200);
+  margin: 16px 0;
+}
 
 @media (max-width: 860px) {
   .connect-form {

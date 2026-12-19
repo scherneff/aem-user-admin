@@ -37,6 +37,9 @@
         <button type="button" id="log-toggle-btn" class="btn btn-ghost" title="Toggle API request log">
           API Log <span id="log-count" class="pill">0</span>
         </button>
+        <button type="button" id="help-btn" class="btn btn-ghost" title="Open documentation (README)">
+          Help
+        </button>
       </div>
     </div>
   </header>
@@ -413,6 +416,33 @@
         <div class="spacer"></div>
         <button type="button" class="btn btn-secondary" data-close>Cancel</button>
         <button type="button" id="edit-user-save-btn" class="btn btn-primary">Save</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Help / README Modal -->
+  <dialog id="help-dialog" class="modal modal-lg">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>Help</h3>
+        <button type="button" class="icon-btn modal-close" data-close>&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="help-content" class="readme-body">
+          <p class="muted">Loading README…</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <a
+          id="help-github-link"
+          class="btn btn-ghost"
+          href="https://github.com/scherneff/aem-user-admin/blob/main/README.md"
+          target="_blank"
+          rel="noopener noreferrer"
+        >View on GitHub</a>
+        <div class="spacer"></div>
+        <button type="button" id="help-reload-btn" class="btn btn-secondary">Reload</button>
+        <button type="button" class="btn btn-primary" data-close>Close</button>
       </div>
     </div>
   </dialog>

@@ -33,6 +33,7 @@ const state = {
   sortDir: 'asc',
   logs: [],
   editingUser: null,
+  readmeLoaded: false,
 };
 
 const api = new AdminApiClient({
@@ -1247,6 +1248,221 @@ async function saveSingleUser() {
   }
 }
 
+/* ---------- Help / Git README ---------- */
+
+function getRepoInfo() {
+  const m = window.location.hostname.match(/^([^.]+)--([^.]+)--([^.]+)\.aem\.(?:live|page)$/);
+  if (m) return { ref: m[1], repo: m[2], owner: m[3] };
+  return { owner: 'scherneff', repo: 'aem-user-admin', ref: 'main' };
+}
+
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderInlineMarkdown(text) {
+  const tokens = [];
+  const hold = (html) => {
+    tokens.push(html);
+    return `\u0000${tokens.length - 1}\u0000`;
+  };
+
+  // Protect inline code spans first so *, links, and URLs inside them stay literal.
+  let out = text.replace(/`([^`]+)`/g, (_, code) => hold(`<code>${escapeHtml(code)}</code>`));
+  out = escapeHtml(out);
+
+  // Markdown links [label](url) — allow only http(s) and same-page anchors.
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => {
+    if (!/^(?:https?:\/\/|#)/i.test(url)) return label;
+    const extra = url.startsWith('#') ? '' : ' target="_blank" rel="noopener noreferrer"';
+    return hold(`<a href="${url}"${extra}>${label}</a>`);
+  });
+
+  // Auto-link bare URLs.
+  out = out.replace(/(https?:\/\/[^\s<)]+)/g, (raw) => {
+    const clean = raw.replace(/[.,;:!?]+$/, '');
+    const trail = raw.slice(clean.length);
+    return `${hold(`<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>`)}${trail}`;
+  });
+
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
+
+  return out.replace(/\u0000(\d+)\u0000/g, (_, i) => tokens[Number(i)]);
+}
+
+function renderMarkdown(md) {
+  const lines = md.replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  const listStack = []; // [{ tag: 'ul'|'ol', indent: number }]
+
+  const closeListsTo = (maxIndent) => {
+    while (listStack.length && listStack[listStack.length - 1].indent > maxIndent) {
+      const { tag } = listStack.pop();
+      out.push(`</li></${tag}>`);
+    }
+  };
+  const closeAllLists = () => closeListsTo(-1);
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+
+    // Fenced code block (supports indentation inside list items)
+    const fence = line.match(/^(\s*)```([^\s`]*)\s*$/);
+    if (fence) {
+      const fenceIndent = fence[1].length;
+      if (!listStack.length || fenceIndent <= listStack[listStack.length - 1].indent) {
+        closeAllLists();
+      }
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        const stripped = fenceIndent > 0 && lines[i].startsWith(' '.repeat(fenceIndent))
+          ? lines[i].slice(fenceIndent)
+          : lines[i];
+        codeLines.push(stripped);
+        i += 1;
+      }
+      out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    if (!line.trim()) continue;
+
+    // Heading
+    const heading = line.match(/^(#{1,4})\s+(.+)$/);
+    if (heading) {
+      closeAllLists();
+      const level = heading[1].length;
+      out.push(`<h${level}>${renderInlineMarkdown(heading[2].trim())}</h${level}>`);
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^\s*(?:---+|\*\*\*+)\s*$/.test(line)) {
+      closeAllLists();
+      out.push('<hr />');
+      continue;
+    }
+
+    // Blockquote
+    if (/^>\s?/.test(line)) {
+      closeAllLists();
+      const quoteLines = [];
+      while (i < lines.length && /^>\s?/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^>\s?/, ''));
+        i += 1;
+      }
+      i -= 1;
+      out.push(`<blockquote><p>${renderInlineMarkdown(quoteLines.join(' '))}</p></blockquote>`);
+      continue;
+    }
+
+    // List item (unordered or ordered)
+    const item = line.match(/^(\s*)([-*]|\d+\.)\s+(.+)$/);
+    if (item) {
+      const indent = item[1].length;
+      const tag = /\d/.test(item[2]) ? 'ol' : 'ul';
+      const content = renderInlineMarkdown(item[3]);
+
+      closeListsTo(indent);
+      const top = listStack[listStack.length - 1];
+      if (top && top.indent === indent && top.tag !== tag) {
+        listStack.pop();
+        out.push(`</li></${top.tag}>`);
+      }
+
+      const current = listStack[listStack.length - 1];
+      if (current && current.indent === indent) {
+        out.push(`</li><li>${content}`);
+      } else {
+        listStack.push({ tag, indent });
+        out.push(`<${tag}><li>${content}`);
+      }
+      continue;
+    }
+
+    // Continuation line indented inside an open list item
+    const leadingSpaces = line.match(/^(\s*)/)[1].length;
+    if (listStack.length && leadingSpaces > listStack[listStack.length - 1].indent) {
+      out.push(`<br />${renderInlineMarkdown(line.trim())}`);
+      continue;
+    }
+
+    // Paragraph
+    closeAllLists();
+    const para = [line.trim()];
+    while (
+      i + 1 < lines.length
+      && lines[i + 1].trim()
+      && !/^(?:#{1,4}\s|\s*```|>\s?|\s*(?:[-*]|\d+\.)\s|\s*(?:---+|\*\*\*+)\s*$)/.test(lines[i + 1])
+    ) {
+      i += 1;
+      para.push(lines[i].trim());
+    }
+    out.push(`<p>${renderInlineMarkdown(para.join(' '))}</p>`);
+  }
+
+  closeAllLists();
+  return out.join('\n');
+}
+
+async function loadReadme(force = false) {
+  const { owner, repo, ref } = getRepoInfo();
+  const githubUrl = `https://github.com/${owner}/${repo}/blob/${ref}/README.md`;
+  const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/README.md`;
+  $('help-github-link').href = githubUrl;
+
+  if (state.readmeLoaded && !force) return;
+
+  const container = $('help-content');
+  const reloadBtn = $('help-reload-btn');
+  container.innerHTML = '<p class="muted">Loading README…</p>';
+  reloadBtn.disabled = true;
+
+  const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const urls = isLocal ? ['./README.md', rawUrl] : [rawUrl];
+
+  try {
+    let md = null;
+    let lastErr = '';
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, force ? { cache: 'no-store' } : undefined);
+        if (res.ok) {
+          md = await res.text();
+          break;
+        }
+        lastErr = `HTTP ${res.status}`;
+      } catch (err) {
+        lastErr = err.message || 'Network error';
+      }
+    }
+    if (md == null) throw new Error(lastErr || 'Failed to load README.md');
+    container.innerHTML = renderMarkdown(md);
+    state.readmeLoaded = true;
+  } catch (err) {
+    container.innerHTML = `
+      <div class="banner banner-error">
+        Could not load README (${escapeHtml(err.message)}).
+        You can read it directly on
+        <a href="${escapeHtml(githubUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a>.
+      </div>
+    `;
+  } finally {
+    reloadBtn.disabled = false;
+  }
+}
+
+function openHelpDialog() {
+  $('help-dialog').showModal();
+  loadReadme(false);
+}
+
 /* ---------- Event Wiring ---------- */
 
 function initEvents() {
@@ -1280,6 +1496,9 @@ function initEvents() {
   $('log-toggle-btn').addEventListener('click', () => {
     $('log-panel').classList.toggle('hidden');
   });
+
+  $('help-btn').addEventListener('click', openHelpDialog);
+  $('help-reload-btn').addEventListener('click', () => loadReadme(true));
 
   $('clear-log-btn').addEventListener('click', () => {
     state.logs = [];
