@@ -13,6 +13,34 @@ export class AdminApiClient {
   constructor({ onLog } = {}) {
     this.onLog = onLog || (() => {});
     this.token = sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    this.localProxy = false;
+  }
+
+  async detectLocalProxy() {
+    try {
+      const res = await fetch('/local-auth/status');
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.mode === 'local-proxy') {
+          this.localProxy = true;
+          return data;
+        }
+      }
+    } catch {
+      // Static hosting without local proxy
+    }
+    this.localProxy = false;
+    return null;
+  }
+
+  async startLocalLogin(org, site) {
+    const res = await fetch('/local-auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ org, site }),
+    });
+    if (!res.ok) throw new Error(`Failed to start local login (HTTP ${res.status})`);
+    return res.json();
   }
 
   setToken(token) {
@@ -33,9 +61,9 @@ export class AdminApiClient {
   }
 
   async request(method, path, { body } = {}) {
-    const url = `${ADMIN_ORIGIN}${path}`;
+    const url = this.localProxy ? `/api${path}` : `${ADMIN_ORIGIN}${path}`;
     const headers = {};
-    if (this.token) {
+    if (!this.localProxy && this.token) {
       headers['x-auth-token'] = this.token;
     }
     if (body !== undefined) {
@@ -49,7 +77,7 @@ export class AdminApiClient {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
-        credentials: this.token ? 'omit' : 'include',
+        credentials: this.localProxy ? 'same-origin' : (this.token ? 'omit' : 'include'),
       });
     } catch (networkErr) {
       const durationMs = Math.round(performance.now() - startedAt);
