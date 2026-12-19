@@ -215,36 +215,20 @@
       </div>
       <div class="modal-body">
         <div class="auth-section">
-          <h4>Option 1: Paste token or API Key (works anywhere)</h4>
-          <p class="help-text">
-            Stored in <code>sessionStorage</code> for this browser tab only. Sent as
-            <code>Authorization: token …</code>, so it also works on the hosted
-            <code>*.aem.live</code> page even with AEM Sidekick installed.
-          </p>
+          <h4>Paste your token</h4>
+          <p class="help-text"><strong>1. Copy your token.</strong> In Terminal, run:</p>
+          <pre class="code-block">node -e "console.log(JSON.parse(require('fs').readFileSync(process.env.HOME+'/.aem/ims-token.json')).authToken)" | pbcopy</pre>
+          <p class="help-text"><strong>2. Paste it here.</strong> Click in the Token box, press <strong>Cmd+A</strong> (selects any existing text), then <strong>Cmd+V</strong>.</p>
           <div class="field">
             <label for="token-input">Token</label>
             <textarea id="token-input" rows="3" placeholder="eyJhbGciOi..."></textarea>
           </div>
-          <details class="helper-details">
-            <summary>How to copy your token from <code>~/.aem/ims-token.json</code></summary>
-            <pre class="code-block">node -e "console.log(JSON.parse(require('fs').readFileSync(process.env.HOME+'/.aem/ims-token.json')).authToken)" | pbcopy</pre>
-          </details>
-        </div>
-
-        <hr class="divider" />
-
-        <div class="auth-section">
-          <h4>Option 2: AEM Sidekick Sign-In (only at <code>http://localhost:3000</code>)</h4>
+          <p class="help-text"><strong>3. Click Save &amp; Verify.</strong> A green dot with your name at the top means it worked.</p>
           <p class="help-text">
-            Sidekick-injected tokens are only accepted by the Admin API from trusted origins
-            (<code>tools.aem.live</code> and <code>http://localhost:3000</code>); on a hosted
-            <code>*.aem.live</code> page they return <code>403 [admin] not authorized</code>.
-            To use Sidekick auth, serve this app locally on port <code>3000</code> exactly,
-            then sign in here — the popup closes automatically once Sidekick has your token for that org.
+            The token is kept only in this browser tab and expires after about 24 hours.
+            If the dot turns red, copy it again and repeat the steps above — Cmd+A in step 2
+            replaces the old token; without it, the new paste is added to the old one and sign-in fails.
           </p>
-          <button type="button" id="popup-login-btn" class="btn btn-secondary">
-            Sign in via AEM Sidekick
-          </button>
         </div>
       </div>
       <div class="modal-footer">

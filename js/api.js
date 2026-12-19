@@ -1,19 +1,12 @@
 /**
  * Pure browser fetch client for AEM Edge Delivery Services Admin API (admin.hlx.page).
- * Supports both:
- *  - A pasted token, sent as `Authorization: token <token>` (from ~/.aem/ims-token.json
- *    or API key). The Admin API prioritises this header over `x-auth-token`, which matters
- *    because AEM Sidekick's declarativeNetRequest rule overwrites `x-auth-token` on
- *    requests from *.aem.live origins — where the injected token is rejected with
- *    403 `[admin] not authorized` (only trusted origins such as tools.aem.live and
- *    http://localhost:3000 may use Sidekick's injected token).
- *  - Sidekick-injected `x-auth-token` (no pasted token), which works from trusted
- *    origins only (e.g. http://localhost:3000).
+ * A pasted token is sent as `Authorization: token <token>`. That header takes
+ * precedence over `x-auth-token`, which a browser extension may overwrite on
+ * some origins (causing 403 responses).
  */
 
 const ADMIN_ORIGIN = 'https://admin.hlx.page';
 const TOKEN_STORAGE_KEY = 'aem-user-admin-token';
-const SIDEKICK_ID = 'igkmdomcgoebiipaifhmpfjhbjccggml';
 
 export class AdminApiClient {
   constructor({ onLog } = {}) {
@@ -43,9 +36,8 @@ export class AdminApiClient {
     const url = `${ADMIN_ORIGIN}${path}`;
     const headers = {};
     if (this.token) {
-      // Not `x-auth-token`: Sidekick overwrites that header via declarativeNetRequest
-      // on *.aem.live pages, and the injected token is rejected there (403).
-      // `Authorization: token …` is accepted by the Admin API and takes precedence.
+      // Not `x-auth-token`: a browser extension may overwrite that header on
+      // some origins. `Authorization: token …` is accepted and takes precedence.
       headers.Authorization = `token ${this.token}`;
     }
     if (body !== undefined) {
@@ -171,16 +163,5 @@ export class AdminApiClient {
       'DELETE',
       `/config/${encodeURIComponent(org)}/users/${encodeURIComponent(userId)}.json`,
     );
-  }
-
-  getLoginUrl(org, site) {
-    const ext = `extensionId=${encodeURIComponent(localStorage.getItem('aem-sidekick-id')?.trim() || SIDEKICK_ID)}`;
-    if (org && site) {
-      return `${ADMIN_ORIGIN}/login/${encodeURIComponent(org)}/${encodeURIComponent(site)}/main?${ext}&selectAccount=true`;
-    }
-    if (org) {
-      return `${ADMIN_ORIGIN}/login/${encodeURIComponent(org)}?${ext}&selectAccount=true`;
-    }
-    return `${ADMIN_ORIGIN}/login?${ext}&selectAccount=true`;
   }
 }

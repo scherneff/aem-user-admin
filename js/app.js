@@ -176,7 +176,7 @@ function renderAuthStatus() {
 
   if (state.profileEmail) {
     dot.className = 'status-dot dot-ok';
-    label.textContent = api.hasToken() ? 'Token Auth' : 'Sidekick Auth';
+    label.textContent = api.hasToken() ? 'Token Auth' : 'Signed In';
     badge.textContent = state.profileName
       ? `${state.profileName} (${state.profileEmail})`
       : state.profileEmail;
@@ -1084,7 +1084,7 @@ function initEvents() {
     } else if (api.hasToken()) {
       showToast('Token saved, but /profile returned unauthorized. Check that your token is valid.', 'error');
     } else {
-      showToast('Token cleared (using browser session cookies).', 'info');
+      showToast('Token cleared.', 'info');
     }
   });
 
@@ -1093,31 +1093,6 @@ function initEvents() {
     api.setToken('');
     verifyProfile();
     showToast('Token cleared.', 'info');
-  });
-
-  $('popup-login-btn').addEventListener('click', () => {
-    const org = $('org-input').value.trim();
-    const site = $('site-input').value.trim();
-    const popup = window.open(api.getLoginUrl(org, site), 'aem-admin-login', 'width=600,height=700');
-    if (popup) {
-      const timer = setInterval(async () => {
-        if (popup.closed) {
-          clearInterval(timer);
-          const ok = await verifyProfile();
-          if (ok) {
-            $('auth-dialog').close();
-            if ($('org-input').value.trim()) {
-              showToast(`Signed in as ${state.profileEmail}.`, 'success');
-              fetchUsers();
-            } else {
-              showToast(`Signed in as ${state.profileEmail}. Now enter an organization (e.g. scherneff) and click Fetch Users.`, 'success');
-              showBanner('Signed in. Enter an organization (e.g. scherneff) and site (e.g. microsoft-surface), then click Fetch Users.', 'info');
-              $('org-input').focus();
-            }
-          }
-        }
-      }, 600);
-    }
   });
 
   // Connection form
@@ -1265,7 +1240,7 @@ function initEvents() {
 }
 
 /* ---------- Boot ---------- */
-// Verify the profile (Sidekick-injected or pasted token), then load users for ?org=/?site=.
+// Verify the profile (pasted token), then load users for ?org=/?site=.
 async function init() {
   initEvents();
   renderAuthStatus();
