@@ -34,13 +34,13 @@ Open the app with your organization and site, for example:
 https://main--aem-user-admin--scherneff.aem.live/index.html?org=scherneff&site=microsoft-surface
 ```
 
-1. **Get your token.** In Terminal, run (or click **Copy command** in the Login dialog, which fills in your org and site):
+1. **Get your token.** Click **Login**, enter your **Organization** (required) and **Site** (optional), then click **Copy command** and run it in Terminal. Or run it directly:
    ```bash
    curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface
    ```
    - If you already have a valid token (in `~/.aem/ims-token.json`), it's copied to your clipboard right away.
    - If you don't have one yet, or it expires within 30 minutes, your browser opens a login page first. Sign in, click **Send**, and the new token is saved and copied for you.
-   - Needs Node.js. The org/site are only used for the login page.
+   - Needs Node.js. The org/site are only used for the login page. Without a site you sign in with Adobe ID; add the site if your project uses Google or Microsoft sign-in.
 2. **Paste it.** Click **Login**, click in the Token box, press **Cmd+A** (selects any existing text), then **Cmd+V**.
 3. **Save & Verify.** A green dot with your name at the top means it worked. The name badge shows how long the login has left.
 4. Click **Fetch Users** if the list is empty. Check Organization and Site are exactly right (e.g. `scherneff` / `microsoft-surface`) — a wrong pair shows `404 config for site not found` in the API Log.

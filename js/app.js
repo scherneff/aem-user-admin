@@ -237,20 +237,36 @@ function renderTokenStatus(token = getTokenState()) {
   el.textContent = text;
 }
 
-/** Terminal command for the token helper, filled with the current org/site. */
-function buildTokenCommand() {
-  const org = $('org-input').value.trim() || '<org>';
-  const firstSite = $('site-datalist').querySelector('option')?.value;
-  const site = $('site-input').value.trim() || firstSite || '<site>';
-  return `curl -fsSL --compressed ${window.location.origin}/get-token.js | node - ${org} ${site}`;
-}
+// Org/site names are pasted into a shell command, so only allow safe characters.
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+/** Terminal command for the token helper, built from the Login dialog's org/site fields. */
 function renderTokenCommand() {
-  $('token-copy-command').textContent = buildTokenCommand();
+  const org = $('login-org-input').value.trim();
+  const site = $('login-site-input').value.trim();
+  const hint = $('login-target-hint');
+  let error = '';
+  if (!org) error = 'Organization is required.';
+  else if (!NAME_PATTERN.test(org)) error = 'Organization can only contain letters, numbers, dots, dashes and underscores.';
+  else if (site && !NAME_PATTERN.test(site)) error = 'Site can only contain letters, numbers, dots, dashes and underscores.';
+
+  hint.textContent = error || (site
+    ? `Logs in through the sign-in set up for ${org}/${site}.`
+    : 'No site entered: if a login is needed, you sign in with Adobe ID. Add a site if your project uses Google or Microsoft sign-in.');
+  hint.classList.toggle('hint-error', Boolean(error) && Boolean(org || site));
+
+  $('token-copy-command').textContent = error
+    ? 'Enter an organization above to build the command.'
+    : `curl -fsSL --compressed ${window.location.origin}/get-token.js | node - ${[org, site].filter(Boolean).join(' ')}`;
+  $('copy-token-cmd-btn').disabled = Boolean(error);
 }
 
 function openLoginDialog() {
   $('token-input').value = api.getToken();
+  const org = $('org-input').value.trim();
+  const site = $('site-input').value.trim();
+  if (org) $('login-org-input').value = org;
+  if (site || org) $('login-site-input').value = site;
   renderTokenCommand();
   renderTokenStatus();
   $('auth-dialog').showModal();
@@ -1155,7 +1171,10 @@ function initEvents() {
   });
 
   // Auth modal
+  $('login-org-input').addEventListener('input', renderTokenCommand);
+  $('login-site-input').addEventListener('input', renderTokenCommand);
   $('copy-token-cmd-btn').addEventListener('click', async () => {
+    if ($('copy-token-cmd-btn').disabled) return;
     const command = $('token-copy-command').textContent.trim();
     try {
       await navigator.clipboard.writeText(command);
@@ -1193,6 +1212,13 @@ function initEvents() {
       return;
     }
     api.setToken(pasted);
+    // Carry the org/site entered in the dialog over to the main form if it's empty.
+    const loginOrg = $('login-org-input').value.trim();
+    if (!$('org-input').value.trim() && NAME_PATTERN.test(loginOrg)) {
+      $('org-input').value = loginOrg;
+      const loginSite = $('login-site-input').value.trim();
+      if (NAME_PATTERN.test(loginSite)) $('site-input').value = loginSite;
+    }
     const ok = await verifyProfile();
     $('auth-dialog').close();
     if (ok) {

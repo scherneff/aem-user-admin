@@ -6,9 +6,12 @@
  * (~/.aem/ims-token.json) is missing or expires within 30 minutes, it opens a
  * browser login first, saves the new token, then copies it.
  *
- * Usage:
- *   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - <org> <site>
- *   node get-token.js <org> <site>
+ * Usage (site is optional):
+ *   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - <org> [site]
+ *   node get-token.js <org> [site]
+ *
+ * With a site, the login page picks the right sign-in provider for that site.
+ * Without one, it signs in with Adobe ID.
  */
 
 const fs = require('fs');
@@ -75,9 +78,9 @@ function finish(token, exp, fresh) {
 }
 
 function login() {
-  if (!org || !site) {
-    console.error('\n❌ No valid token found, and a login needs your organization and site.');
-    console.error('   Run the command again with both, for example:');
+  if (!org) {
+    console.error('\n❌ No valid token found, and a login needs your organization (site is optional).');
+    console.error('   Run the command again with it, for example:');
     console.error('   curl -fsSL --compressed https://main--aem-user-admin--scherneff.aem.live/get-token.js | node - scherneff microsoft-surface\n');
     process.exit(1);
   }
@@ -136,10 +139,14 @@ function login() {
   server.listen(0, () => {
     const { port } = server.address();
     const redirectUri = `http://localhost:${port}/.aem/cli/login/ack`;
-    const loginUrl = `https://admin.hlx.page/login/${encodeURIComponent(org)}/${encodeURIComponent(site)}/main`
-      + `?client_id=aem-cli&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}&selectAccount=true`;
+    const params = `client_id=aem-cli&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}&selectAccount=true`;
+    // Org + site lets admin.hlx.page pick the site's sign-in provider; an org on
+    // its own has no single provider, so fall back to Adobe ID sign-in.
+    const loginUrl = site
+      ? `https://admin.hlx.page/login/${encodeURIComponent(org)}/${encodeURIComponent(site)}/main?${params}`
+      : `https://admin.hlx.page/auth/adobe?${params}`;
 
-    console.log('\n🔐 Opening your browser to log in…');
+    console.log(`\n🔐 Opening your browser to log in${site ? '' : ' with Adobe ID'}…`);
     console.log('   Sign in, then click "Send" on the confirmation page. You can close that tab afterwards.\n');
     try {
       const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start ""' : 'xdg-open';

@@ -917,6 +917,16 @@ dialog.modal::backdrop {
   color: var(--s2-gray-900);
 }
 
+.login-target {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.help-text.hint-error {
+  color: var(--s2-negative-text);
+}
+
 .helper-details summary {
   cursor: pointer;
   font-size: 12px;
