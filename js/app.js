@@ -505,6 +505,13 @@ function renderLogs() {
 /* ---------- Data Loading ---------- */
 
 async function verifyProfile(org = $('org-input').value.trim(), site = $('site-input').value.trim()) {
+  const { status } = getTokenState();
+  if (status === 'none' || status === 'expired') {
+    state.profileEmail = '';
+    state.profileName = '';
+    renderAuthStatus();
+    return false;
+  }
   try {
     const res = await api.getProfile(org, site);
     if (res.ok && res.data?.profile) {
@@ -556,6 +563,18 @@ async function fetchUsers() {
   if (!org) {
     showBanner('Enter an organization first (e.g. scherneff), then click Fetch Users.', 'warn');
     $('org-input').focus();
+    return;
+  }
+
+  const token = getTokenState();
+  if (token.status === 'none' || token.status === 'expired') {
+    showBanner(
+      token.status === 'none'
+        ? 'Log in first: click "Login" and follow the steps to get your token.'
+        : 'Your login has expired. Click "Login" and follow the steps to get a fresh token.',
+      token.status === 'none' ? 'info' : 'error',
+    );
+    openLoginDialog();
     return;
   }
 
@@ -1396,6 +1415,8 @@ async function init() {
   await verifyProfile();
   if (org) {
     await fetchUsers();
+  } else if (getTokenState().status === 'none') {
+    showBanner('Log in first: click "Login" and follow the steps to get your token.', 'info');
   }
   startExpiryWatcher();
 }
