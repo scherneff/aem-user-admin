@@ -11,9 +11,9 @@ A static, zero-build, browser-only web UI for managing **AEM Edge Delivery Servi
 - **Smart Filtering & Multi-Select**
   - Filter by search query, **domain** (auto-grouped with counts, e.g. `@microsoft.com (23)`), or **role**.
   - One-click **Select All Visible**, **Invert**, and **Shift+Click** range selection.
-- **Bulk Add Users**
-  - Paste newline-, comma-, or semicolon-separated emails, wildcard domains (`*@example.com`), IMS groups (`ORG_ID/group`), or `email, role1;role2` CSV rows.
-  - Import `.csv` / `.txt` files directly.
+- **Add & Bulk Add Users**
+  - Click **+ Add User** to manually enter a single email, wildcard domain (`*@example.com`), or IMS group (`ORG_ID/group`) and pick roles.
+  - Click **+ Bulk Add** to paste newline-, comma-, or semicolon-separated lists or `email, role1;role2` CSV rows, or import `.csv` / `.txt` files directly.
   - Live validation and conflict handling (**Skip existing**, **Merge roles**, or **Replace roles**).
 - **Bulk Modify Roles**
   - **Add**, **Remove**, or **Replace** roles across any number of selected users.

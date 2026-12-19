@@ -3,6 +3,8 @@ import {
   ROLES,
   ROLE_MAP,
   extractDomain,
+  normalizeIdentifier,
+  isValidIdentifier,
   parseUsersFromAccessConfig,
   buildAccessConfig,
   parseBulkInput,
@@ -782,6 +784,7 @@ async function fetchUsers() {
 
     // Update workspace UI
     $('workspace').classList.remove('hidden');
+    $('add-user-btn').disabled = false;
     $('bulk-add-btn').disabled = false;
     $('export-csv-btn').disabled = false;
     $('backup-json-btn').disabled = false;
@@ -814,6 +817,97 @@ async function persistSiteUsers(nextUsers) {
   }
   state.originalSiteAccess = payload;
   state.users = parseUsersFromAccessConfig(payload);
+}
+
+/* ---------- Single User Add Modal ---------- */
+
+const ADD_USER_DEFAULT_HINT = 'Enter an email address, wildcard domain (<code>*@example.com</code>), or IMS group (<code>ORG_ID/group</code>).';
+
+function updateAddUserState() {
+  const raw = $('add-user-email').value.trim();
+  const roles = getCheckedRoles($('add-user-roles'));
+  const hint = $('add-user-hint');
+  const submit = $('add-user-submit');
+
+  if (!raw) {
+    hint.innerHTML = ADD_USER_DEFAULT_HINT;
+    hint.classList.remove('hint-error');
+    submit.disabled = true;
+    return;
+  }
+
+  const email = normalizeIdentifier(raw);
+  if (!isValidIdentifier(email)) {
+    hint.textContent = 'Enter a valid email address, wildcard domain (*@example.com), or IMS group (ORG_ID/group).';
+    hint.classList.add('hint-error');
+    submit.disabled = true;
+    return;
+  }
+
+  const exists = state.users.some((u) => u.email.toLowerCase() === email.toLowerCase());
+  if (exists) {
+    hint.textContent = `${email} already exists — click Edit on their row to change roles.`;
+    hint.classList.add('hint-error');
+    submit.disabled = true;
+    return;
+  }
+
+  if (!roles.length) {
+    hint.textContent = 'Select at least one role.';
+    hint.classList.add('hint-error');
+    submit.disabled = true;
+    return;
+  }
+
+  hint.innerHTML = ADD_USER_DEFAULT_HINT;
+  hint.classList.remove('hint-error');
+  submit.disabled = false;
+}
+
+function openAddUserModal() {
+  const target = state.scope === 'site' ? `${state.org}/${state.site}` : state.org;
+  $('add-user-title').textContent = `Add User — ${target}`;
+  $('add-user-email').value = '';
+  renderRoleCheckboxes($('add-user-roles'), ['publish'], updateAddUserState);
+  updateAddUserState();
+  $('add-user-dialog').showModal();
+  $('add-user-email').focus();
+}
+
+async function executeAddUser() {
+  const email = normalizeIdentifier($('add-user-email').value.trim());
+  const roles = getCheckedRoles($('add-user-roles'));
+  if (!isValidIdentifier(email) || !roles.length) return;
+  if (state.users.some((u) => u.email.toLowerCase() === email.toLowerCase())) return;
+
+  const submit = $('add-user-submit');
+  submit.disabled = true;
+  submit.textContent = 'Adding…';
+
+  try {
+    if (state.scope === 'site') {
+      const nextUsers = [
+        ...state.users.map((u) => ({ ...u, roles: [...u.roles] })),
+        { email, roles },
+      ];
+      await persistSiteUsers(nextUsers);
+      $('add-user-dialog').close();
+      renderFilterOptions();
+      renderUsersTable();
+      showToast(`Added ${email} to ${state.org}/${state.site}.`, 'success');
+    } else {
+      const res = await api.addOrgUser(state.org, { email, roles });
+      if (!res.ok) throw new Error(res.error || `HTTP ${res.status}`);
+      $('add-user-dialog').close();
+      await fetchUsers();
+      showToast(`Added ${email} to ${state.org}.`, 'success');
+    }
+  } catch (err) {
+    showToast(`Failed to add user: ${err.message}`, 'error');
+  } finally {
+    submit.textContent = 'Add User';
+    updateAddUserState();
+  }
 }
 
 /* ---------- Bulk Add Modal ---------- */
@@ -1605,6 +1699,7 @@ function initEvents() {
     sitesLoadTimer = setTimeout(() => loadSitesDatalist(org), 400);
   });
 
+  $('add-user-btn').addEventListener('click', openAddUserModal);
   $('bulk-add-btn').addEventListener('click', openBulkAddModal);
 
   $('export-csv-btn').addEventListener('click', () => {
@@ -1702,6 +1797,16 @@ function initEvents() {
     const selected = getSelectedUsers();
     downloadFile(`${state.org}-${state.site || 'org'}-selected-users.csv`, usersToCsv(selected), 'text/csv;charset=utf-8');
   });
+
+  // Single User Add events
+  $('add-user-email').addEventListener('input', updateAddUserState);
+  $('add-user-email').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !$('add-user-submit').disabled) {
+      e.preventDefault();
+      executeAddUser();
+    }
+  });
+  $('add-user-submit').addEventListener('click', executeAddUser);
 
   // Bulk Add events
   $('bulk-add-input').addEventListener('input', updateBulkAddPreview);

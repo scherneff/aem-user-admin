@@ -82,6 +82,7 @@
 
         <div class="connect-actions">
           <button type="submit" id="fetch-btn" class="btn btn-primary">Fetch Users</button>
+          <button type="button" id="add-user-btn" class="btn btn-secondary" disabled>+ Add User</button>
           <button type="button" id="bulk-add-btn" class="btn btn-secondary" disabled>+ Bulk Add</button>
           <div class="menu-group">
             <button type="button" id="export-csv-btn" class="btn btn-ghost" disabled title="Export all loaded users to CSV">Export CSV</button>
@@ -263,6 +264,39 @@
         <div class="spacer"></div>
         <button type="button" class="btn btn-secondary" data-close>Cancel</button>
         <button type="button" id="save-token-btn" class="btn btn-primary">Save &amp; Verify</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Single User Add Modal -->
+  <dialog id="add-user-dialog" class="modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="add-user-title">Add User</h3>
+        <button type="button" class="icon-btn modal-close" data-close>&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="add-user-email">User / Identifier</label>
+          <input
+            id="add-user-email"
+            type="text"
+            placeholder="e.g. alice@example.com"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <p id="add-user-hint" class="help-text">
+            Enter an email address, wildcard domain (<code>*@example.com</code>), or IMS group (<code>ORG_ID/group</code>).
+          </p>
+        </div>
+        <div class="field">
+          <label>Roles</label>
+          <div id="add-user-roles" class="roles-grid"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="button" id="add-user-submit" class="btn btn-primary" disabled>Add User</button>
       </div>
     </div>
   </dialog>
