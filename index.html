@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AEM User Admin — Bulk User Management</title>
-  <link rel="stylesheet" href="styles.css?v=20261219-1" />
-  <script type="module" src="js/app.js?v=20261219-1"></script>
+  <link rel="stylesheet" href="styles.css?v=20261219-2" />
+  <script type="module" src="js/app.js?v=20261219-2"></script>
 </head>
 <body>
   <header class="topbar">
@@ -328,8 +328,26 @@
           </p>
         </div>
 
+        <div id="bulk-role-source-field" class="field hidden">
+          <label id="bulk-role-source-label">Rows in your input include roles</label>
+          <div class="radio-group">
+            <label class="radio-pill">
+              <input type="radio" name="bulk-role-source" value="csv" checked />
+              <span>Use roles from input</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="bulk-role-source" value="merge" />
+              <span>Add checked roles</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="bulk-role-source" value="override" />
+              <span>Override with checked roles</span>
+            </label>
+          </div>
+        </div>
+
         <div class="field">
-          <label>Default roles <span class="muted">(applied to rows without explicit roles)</span></label>
+          <label>Roles <span class="muted">(applied to rows without explicit roles, or override/combine above)</span></label>
           <div id="bulk-add-roles" class="roles-grid"></div>
         </div>
 

@@ -139,6 +139,7 @@ export function buildAccessConfig(originalAccess, users) {
  */
 export function parseBulkInput(rawText, defaultRoles = []) {
   const lines = String(rawText || '')
+    .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('#'));
@@ -150,13 +151,13 @@ export function parseBulkInput(rawText, defaultRoles = []) {
     const line = lines[i];
 
     // Skip CSV header row if present
-    if (i === 0 && /^email\s*(,|;|\t|$)/i.test(line)) {
+    if (i === 0 && /^"?email"?\s*(,|;|\t|$)/i.test(line)) {
       // eslint-disable-next-line no-continue
       continue;
     }
 
     // Check if line looks like CSV with explicit roles: "email, role1;role2" or "email\trole1,role2"
-    const csvMatch = line.match(/^([^,;\t\s]+@[^,;\t\s]+|[a-f0-9]{24}(?:@adobeorg)?\/[^,;\t]+)\s*[,;\t]\s*"?([^"]+)"?$/i);
+    const csvMatch = line.match(/^"?([^",;\t\s]+@[^",;\t\s]+|[a-f0-9]{24}(?:@adobeorg)?\/[^",;\t]+)"?\s*[,;\t]\s*"?([^"]+)"?$/i);
     if (csvMatch) {
       const candidateEmail = normalizeIdentifier(csvMatch[1]);
       const rawRoleTokens = csvMatch[2]
@@ -174,6 +175,7 @@ export function parseBulkInput(rawText, defaultRoles = []) {
           results.push({
             email: candidateEmail,
             roles: validRoles.length ? validRoles : [...defaultRoles],
+            explicitRoles: validRoles.length ? validRoles : null,
             valid: isValidIdentifier(candidateEmail) && invalidRoles.length === 0,
             error: !isValidIdentifier(candidateEmail)
               ? 'Invalid email or IMS group'
@@ -186,7 +188,7 @@ export function parseBulkInput(rawText, defaultRoles = []) {
     }
 
     // Otherwise split line into individual identifiers by comma, semicolon, tab, or whitespace
-    const tokens = line.split(/[,;\t\s]+/).map((t) => t.trim()).filter(Boolean);
+    const tokens = line.split(/[,;\t\s]+/).map((t) => t.trim().replace(/^"+|"+$/g, '')).filter(Boolean);
     tokens.forEach((tok) => {
       const id = normalizeIdentifier(tok);
       if (seen.has(id)) return;
@@ -195,6 +197,7 @@ export function parseBulkInput(rawText, defaultRoles = []) {
       results.push({
         email: id,
         roles: [...defaultRoles],
+        explicitRoles: null,
         valid,
         error: valid ? null : 'Invalid email or IMS group',
       });

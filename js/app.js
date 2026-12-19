@@ -1,4 +1,4 @@
-import { AdminApiClient } from './api.js?v=20261219-1';
+import { AdminApiClient } from './api.js?v=20261219-2';
 import {
   ROLES,
   ROLE_MAP,
@@ -9,7 +9,7 @@ import {
   buildAccessConfig,
   parseBulkInput,
   usersToCsv,
-} from './roles.js?v=20261219-1';
+} from './roles.js?v=20261219-2';
 
 const $ = (id) => document.getElementById(id);
 
@@ -36,6 +36,8 @@ const state = {
   logs: [],
   editingUser: null,
   readmeLoaded: false,
+  bulkRolesEdited: false,
+  bulkRoleSourcePinned: false,
 };
 
 const api = new AdminApiClient({
@@ -913,38 +915,89 @@ async function executeAddUser() {
 
 /* ---------- Bulk Add Modal ---------- */
 
+function getBulkRoleSource() {
+  return document.querySelector('input[name="bulk-role-source"]:checked')?.value || 'csv';
+}
+
+function setBulkRoleSource(value) {
+  const radio = document.querySelector(`input[name="bulk-role-source"][value="${value}"]`);
+  if (radio) radio.checked = true;
+}
+
 function computeBulkAddPlan() {
   const raw = $('bulk-add-input').value;
-  const defaultRoles = getCheckedRoles($('bulk-add-roles'));
+  const checkedRoles = getCheckedRoles($('bulk-add-roles'));
   const conflictMode = document.querySelector('input[name="conflict-mode"]:checked').value;
-  const parsed = parseBulkInput(raw, defaultRoles);
+  const roleSource = getBulkRoleSource();
+  const parsed = parseBulkInput(raw, checkedRoles);
   const existingMap = new Map(state.users.map((u) => [u.email.toLowerCase(), u]));
 
   return parsed.map((item) => {
-    if (!item.valid) {
-      return { ...item, action: 'invalid' };
+    let roles = item.roles;
+    if (item.explicitRoles) {
+      if (roleSource === 'override') {
+        roles = [...checkedRoles];
+      } else if (roleSource === 'merge') {
+        roles = [...new Set([...item.explicitRoles, ...checkedRoles])];
+      } else {
+        roles = [...item.explicitRoles];
+      }
     }
-    if (!item.roles.length) {
-      return { ...item, valid: false, error: 'Select at least one role', action: 'invalid' };
+    const resolved = { ...item, roles };
+
+    if (!resolved.valid) {
+      return { ...resolved, action: 'invalid' };
     }
-    const existing = existingMap.get(item.email.toLowerCase());
+    if (!resolved.roles.length) {
+      return { ...resolved, valid: false, error: 'Select at least one role', action: 'invalid' };
+    }
+    const existing = existingMap.get(resolved.email.toLowerCase());
     if (!existing) {
-      return { ...item, action: 'add' };
+      return { ...resolved, action: 'add' };
     }
     if (conflictMode === 'skip') {
-      return { ...item, existing, action: 'skip' };
+      return { ...resolved, existing, action: 'skip' };
     }
     if (conflictMode === 'merge') {
-      const merged = [...new Set([...existing.roles, ...item.roles])];
+      const merged = [...new Set([...existing.roles, ...resolved.roles])];
       const changed = merged.length !== existing.roles.length;
-      return { ...item, existing, roles: merged, action: changed ? 'update' : 'skip' };
+      return { ...resolved, existing, roles: merged, action: changed ? 'update' : 'skip' };
     }
     // replace
-    return { ...item, existing, action: 'update' };
+    return { ...resolved, existing, action: 'update' };
   });
 }
 
 function updateBulkAddPreview() {
+  // If the user explicitly changed the role checkboxes and every valid row in
+  // the input already has CSV roles, switch to 'override' (unless they already
+  // picked a role-source option manually) so their checked roles take effect.
+  const rawParsed = parseBulkInput($('bulk-add-input').value, getCheckedRoles($('bulk-add-roles')));
+  const explicitCount = rawParsed.filter((p) => p.explicitRoles).length;
+  const validCount = rawParsed.filter((p) => p.valid).length;
+
+  if (
+    state.bulkRolesEdited
+    && !state.bulkRoleSourcePinned
+    && explicitCount > 0
+    && explicitCount === validCount
+    && getBulkRoleSource() === 'csv'
+  ) {
+    setBulkRoleSource('override');
+  }
+
+  const roleSourceField = $('bulk-role-source-field');
+  if (roleSourceField) {
+    if (explicitCount > 0) {
+      $('bulk-role-source-label').textContent = explicitCount === 1
+        ? '1 row in your input already specifies roles'
+        : `${explicitCount} rows in your input already specify roles`;
+      roleSourceField.classList.remove('hidden');
+    } else {
+      roleSourceField.classList.add('hidden');
+    }
+  }
+
   const plan = computeBulkAddPlan();
   const preview = $('bulk-add-preview');
   const summary = $('bulk-add-summary');
@@ -1005,7 +1058,13 @@ function updateBulkAddPreview() {
 function openBulkAddModal() {
   $('bulk-add-input').value = '';
   $('bulk-add-progress').classList.add('hidden');
-  renderRoleCheckboxes($('bulk-add-roles'), ['publish'], updateBulkAddPreview);
+  state.bulkRolesEdited = false;
+  state.bulkRoleSourcePinned = false;
+  setBulkRoleSource('csv');
+  renderRoleCheckboxes($('bulk-add-roles'), ['publish'], () => {
+    state.bulkRolesEdited = true;
+    updateBulkAddPreview();
+  });
   updateBulkAddPreview();
   $('bulk-add-dialog').showModal();
   $('bulk-add-input').focus();
@@ -1813,6 +1872,12 @@ function initEvents() {
 
   // Bulk Add events
   $('bulk-add-input').addEventListener('input', updateBulkAddPreview);
+  document.querySelectorAll('input[name="bulk-role-source"]').forEach((r) => {
+    r.addEventListener('change', () => {
+      state.bulkRoleSourcePinned = true;
+      updateBulkAddPreview();
+    });
+  });
   document.querySelectorAll('input[name="conflict-mode"]').forEach((r) => {
     r.addEventListener('change', updateBulkAddPreview);
   });
