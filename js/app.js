@@ -1,4 +1,4 @@
-import { AdminApiClient } from './api.js';
+import { AdminApiClient } from './api.js?v=20261219-1';
 import {
   ROLES,
   ROLE_MAP,
@@ -9,7 +9,7 @@ import {
   buildAccessConfig,
   parseBulkInput,
   usersToCsv,
-} from './roles.js';
+} from './roles.js?v=20261219-1';
 
 const $ = (id) => document.getElementById(id);
 
@@ -276,6 +276,7 @@ function openLoginDialog() {
   renderTokenCommand();
   renderTokenStatus();
   $('auth-dialog').showModal();
+  if (!$('login-org-input').value.trim()) $('login-org-input').focus();
 }
 
 function renderFilterOptions() {
@@ -1591,8 +1592,8 @@ function initEvents() {
     $('log-panel').classList.toggle('hidden');
   });
 
-  $('help-btn').addEventListener('click', openHelpDialog);
-  $('help-reload-btn').addEventListener('click', () => loadReadme(true));
+  $('help-btn')?.addEventListener('click', openHelpDialog);
+  $('help-reload-btn')?.addEventListener('click', () => loadReadme(true));
 
   $('clear-log-btn').addEventListener('click', () => {
     state.logs = [];
@@ -1600,8 +1601,10 @@ function initEvents() {
   });
 
   // Auth modal
-  $('login-org-input').addEventListener('input', renderTokenCommand);
-  $('login-site-input').addEventListener('input', renderTokenCommand);
+  ['input', 'change'].forEach((evt) => {
+    $('login-org-input')?.addEventListener(evt, renderTokenCommand);
+    $('login-site-input')?.addEventListener(evt, renderTokenCommand);
+  });
   $('copy-token-cmd-btn').addEventListener('click', async () => {
     if ($('copy-token-cmd-btn').disabled) return;
     const command = $('token-copy-command').textContent.trim();
@@ -1699,7 +1702,7 @@ function initEvents() {
     sitesLoadTimer = setTimeout(() => loadSitesDatalist(org), 400);
   });
 
-  $('add-user-btn').addEventListener('click', openAddUserModal);
+  $('add-user-btn')?.addEventListener('click', openAddUserModal);
   $('bulk-add-btn').addEventListener('click', openBulkAddModal);
 
   $('export-csv-btn').addEventListener('click', () => {
@@ -1799,14 +1802,14 @@ function initEvents() {
   });
 
   // Single User Add events
-  $('add-user-email').addEventListener('input', updateAddUserState);
-  $('add-user-email').addEventListener('keydown', (e) => {
+  $('add-user-email')?.addEventListener('input', updateAddUserState);
+  $('add-user-email')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !$('add-user-submit').disabled) {
       e.preventDefault();
       executeAddUser();
     }
   });
-  $('add-user-submit').addEventListener('click', executeAddUser);
+  $('add-user-submit')?.addEventListener('click', executeAddUser);
 
   // Bulk Add events
   $('bulk-add-input').addEventListener('input', updateBulkAddPreview);
